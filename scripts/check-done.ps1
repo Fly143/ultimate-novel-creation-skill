@@ -15,19 +15,21 @@
 #   powershell -File scripts/check-done.ps1 -Project <书名> -Chapter 12 -NoChapterDone
 #   powershell -File scripts/check-done.ps1 -Project <书名> -Chapter 12 -AllowNonEmpty
 #   powershell -File scripts/check-done.ps1 -Project <书名> -Chapter 12 -RequireTaskSheet
+#   powershell -File scripts/check-done.ps1 -Project <书名> -Sweep   # 全量审计（不需要 -Chapter）
 # 退出码：0=必需空标记齐且默认硬校验通过；1=失败。
 # -AllowNonEmpty / -SoftReport / -NoChapterDone：闭环宣称禁止使用。
 # -StrictReport / -IncludeChapterDone：兼容别名（默认已生效）。
 # ============================================================
 param(
     [Parameter(Mandatory = $true)][string]$Project,
-    [Parameter(Mandatory = $true)][string]$Chapter,
+    [string]$Chapter = '0',
     [switch]$IncludeChapterDone,
     [switch]$StrictReport,
     [switch]$SoftReport,
     [switch]$NoChapterDone,
     [switch]$AllowNonEmpty,
-    [switch]$RequireTaskSheet
+    [switch]$RequireTaskSheet,
+    [switch]$Sweep
 )
 
 $enc = New-Object System.Text.UTF8Encoding($false)
@@ -37,12 +39,14 @@ try { [System.Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($fa
 $wsChars = [char[]]@(0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000)
 # fail-closed：读盘/解析错误必须中止并 rc1，禁止吞错继续（目录当报告等场景不得 exit0 放行）
 # 参数错误收敛：纯 ASCII 十进制（[long] 会把 "1e3"/"+5"/"0x10"/" 5"/"" 静默转换，与 py _i64 反向裁决）
-if ($Chapter -notmatch '^-?[0-9]+$') { [Console]::Out.WriteLine('❌ 参数错误：章节号须为纯 ASCII 十进制整数（对齐 py _i64）'); exit 1 }
-$ChapterRaw = $Chapter  # param([string]) 类型约束会把赋值回炉成 String，先存原值再解约束重赋
-Remove-Variable -Name Chapter -Force -ErrorAction SilentlyContinue
-$_cvtChapter = 0L
-if (-not [long]::TryParse($ChapterRaw, [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$_cvtChapter)) { [Console]::Out.WriteLine('❌ 参数错误：超出 Int64 范围（对齐 py _i64）'); exit 1 }  # TryParse 收敛：裸 [long] cast 在 EAP Stop 前是非终止错误、变量落 $null fail-open（纯十进制超界静默放行分叉）
-$Chapter = $_cvtChapter
+if (-not $Sweep) {
+    if ($Chapter -notmatch '^-?[0-9]+$') { [Console]::Out.WriteLine('❌ 参数错误：章节号须为纯 ASCII 十进制整数（对齐 py _i64）'); exit 1 }
+    $ChapterRaw = $Chapter  # param([string]) 类型约束会把赋值回炉成 String，先存原值再解约束重赋
+    Remove-Variable -Name Chapter -Force -ErrorAction SilentlyContinue
+    $_cvtChapter = 0L
+    if (-not [long]::TryParse($ChapterRaw, [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$_cvtChapter)) { [Console]::Out.WriteLine('❌ 参数错误：超出 Int64 范围（对齐 py _i64）'); exit 1 }  # TryParse 收敛：裸 [long] cast 在 EAP Stop 前是非终止错误、变量落 $null fail-open（纯十进制超界静默放行分叉）
+    $Chapter = $_cvtChapter
+}
 
 $ErrorActionPreference = 'Stop'
 
@@ -87,7 +91,293 @@ function Test-MarkerState {
     return 'nonempty'
 }
 
-if ($Chapter -lt 1) {
+function Split-BodyParagraphs {
+    # 正文分段提取（与 py split_body_paragraphs 同口径；标题块不计入段号）
+    param([string]$Text)
+    $blocks = New-Object System.Collections.Generic.List[string]
+    $cur = New-Object System.Collections.Generic.List[string]
+    foreach ($raw in ($Text -split '\r\n|\r|\v|\f|[\x1c-\x1e]|\x85|\u2028|\u2029|\n')) {
+        $line = $raw.Trim($wsChars)
+        if ($line -eq '') {
+            if ($cur.Count -gt 0) { $blocks.Add(($cur -join "`n")); $cur.Clear() }
+            continue
+        }
+        $cur.Add($line)
+    }
+    if ($cur.Count -gt 0) { $blocks.Add(($cur -join "`n")) }
+    if ($blocks.Count -eq 0) { return }
+    $start = 0
+    if ($blocks.Count -gt 1) {
+        # 标题判定（与 py 逐字同口径）：首块前 40 个 UTF-16 码元内含「第」或「章」→ 视为标题、段号从正文块起算
+        $head = $blocks[0]
+        if ($head.Length -gt 40) { $head = $head.Substring(0, 40) }
+        if ($head.Contains('第') -or $head.Contains('章')) { $start = 1 }
+    }
+    $body = @()
+    for ($i = $start; $i -lt $blocks.Count; $i++) { $body += $blocks[$i] }
+    if ($blocks.Count -eq 1 -and $blocks[0].Contains("`n")) {
+        $lines = @($blocks[0] -split "`n" | Where-Object { $_.Trim($wsChars) -ne '' })
+        if ($lines.Count -gt 1) {
+            if ($lines[0].StartsWith('第')) { return @($lines[1..($lines.Count-1)]) }
+            return @($lines)
+        }
+    }
+    return $body
+}
+
+# 人工证据存在性/规模校验（规则派生：仅强证据规则参与的声明才校验；与 py _init_evidence_rules/_check_evidence 同口径）
+# 注册循环位于 Init-RuleGlobals 内（$evidenceRules 构建之后）——见函数体末尾
+
+function Get-HanLen {
+    # 汉字口径字数（与 py _han_len / 03_06 步骤4⑤ / _state.json wordcounts 主口径一致）
+    param([string]$Text)
+    return [regex]::Matches($Text, '[\u4e00-\u9fff]').Count
+}
+
+function Get-EvidenceClaims {
+    # 单行提取：@{ Paras = 段号声明; Points = 点估计字数（约/合计/共）; Lowers = 下限字数（至少/超过/≥/>）}
+    # 仅统计强证据规则命中行；同值去重、保序（与 py _extract_evidence_claims 同口径）
+    param([string]$Line)
+    $paras = New-Object System.Collections.Generic.List[int]
+    foreach ($r in $evParaRules) {
+        foreach ($m in [regex]::Matches($Line, $r.Pattern)) {
+            foreach ($pm in [regex]::Matches($Line.Substring($m.Index), '第\s*(\d+)\s*段')) {
+                $n = 0
+                if ([int]::TryParse($pm.Groups[1].Value, [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$n) -and $n -ge 1) {
+                    if (-not $paras.Contains($n)) { $paras.Add($n) }
+                }
+            }
+        }
+    }
+    $points = New-Object System.Collections.Generic.List[int]
+    $lowers = New-Object System.Collections.Generic.List[int]
+    foreach ($r in $evTotalRules) {
+        foreach ($m in [regex]::Matches($Line, $r.Pattern)) {
+            foreach ($nm in [regex]::Matches($Line.Substring($m.Index), '(约|合计|共|至少|超过|≥|>)\s*(\d+)\s*字')) {
+                $t = 0
+                if (-not [int]::TryParse($nm.Groups[2].Value, [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$t)) { continue }
+                if ($nm.Groups[1].Value -in @('约', '合计', '共')) {
+                    if (-not $points.Contains($t)) { $points.Add($t) }
+                } else {
+                    if (-not $lowers.Contains($t)) { $lowers.Add($t) }
+                }
+            }
+        }
+    }
+    return @{ Paras = @($paras); Points = @($points); Lowers = @($lowers) }
+}
+
+function Test-Evidence {
+    # 存在性：声明段号须真实落在正文；规模：字数声明与正文核对（汉字口径）。
+    # 归因 = 同行声明段号对应段落的汉字合计；点估计单条按 50%–160% 容差、多条只核 50% 下限；
+    # 下限声明（至少/超过/≥/>）按实际合计 ≥ 声明值（聚合语义，非最长单段）；
+    # 同行未列段号时以正文整体规模作上限粗校。（与 py _check_evidence 同口径）
+    param([string]$ReportText, [string]$BodyText, [int]$ParaN, [string]$BodyPath)
+    $errs = @()
+    $paraBlocks = @(Split-BodyParagraphs -Text $BodyText)
+    $hanList = @($paraBlocks | ForEach-Object { Get-HanLen -Text $_ })
+    $totalHan = 0
+    foreach ($h in $hanList) { $totalHan += $h }
+    foreach ($line in ($ReportText -split '\r\n|\r|\v|\f|[\x1c-\x1e]|\x85|\u2028|\u2029|\n')) {
+        $c = Get-EvidenceClaims -Line $line
+        if ((-not $c.Paras) -and (-not $c.Points) -and (-not $c.Lowers)) { continue }
+        foreach ($n in ($c.Paras | Select-Object -Unique)) {
+            if ($n -gt $ParaN) {
+                $errs += ('人工证据存在性校验：报告声明人工段 第{0}段，但正文不存在（正文共 {1} 段）→ {2}' -f $n, $ParaN, $BodyPath)
+            }
+        }
+        $valid = @($c.Paras | Where-Object { $_ -ge 1 -and $_ -le $ParaN } | Select-Object -Unique | Sort-Object)
+        if ($valid.Count -gt 0) {
+            $actual = 0
+            foreach ($n in $valid) { $actual += $hanList[$n - 1] }
+            $pts = @($c.Points | Where-Object { $_ -ge 50 })
+            if ($pts.Count -eq 1) {
+                $t = $pts[0]
+                if (-not (($t * 0.5) -le $actual -and $actual -le ($t * 1.6))) {
+                    $errs += ('人工证据规模校验：报告声明人工段合计约 {0} 字，但对应段落实际合计 {1} 字（汉字口径，容差 50%–160%）→ {2}' -f $t, $actual, $BodyPath)
+                }
+            } else {
+                foreach ($t in $pts) {
+                    if ($actual -lt ($t * 0.5)) {
+                        $errs += ('人工证据规模校验：报告声明人工段字数 {0} 字，但对应段落实际合计 {1} 字（汉字口径，不足声明的 50%）→ {2}' -f $t, $actual, $BodyPath)
+                    }
+                }
+            }
+            foreach ($t in $c.Lowers) {
+                if ($actual -lt $t) {
+                    $errs += ('人工证据规模校验：报告声明人工段字数 ≥{0} 字（下限），但对应段落实际合计 {1} 字（汉字口径，未达声明下限）→ {2}' -f $t, $actual, $BodyPath)
+                }
+            }
+        }
+        elseif ((-not $c.Paras) -and (($c.Points.Count + $c.Lowers.Count) -gt 0)) {
+            $allT = New-Object System.Collections.Generic.List[int]
+            foreach ($t in @($c.Points + $c.Lowers)) { if (-not $allT.Contains($t)) { $allT.Add($t) } }
+            foreach ($t in $allT) {
+                if ($t -gt $totalHan) {
+                    $errs += ('人工证据规模校验：报告声明人工段字数 {0} 字，超过正文整体规模（全文约 {1} 字，汉字口径）→ {2}' -f $t, $totalHan, $BodyPath)
+                }
+            }
+        }
+    }
+    return $errs
+}
+
+function Test-StateGate {
+    # 状态单校验（single 与 sweep 共用）：last_committed_chapter 须为整数且 ≥ 本章
+    param([string]$ProjectPath, [long]$Ch)
+    $errs = @()
+    if (-not $stateOn) { return $errs }
+    if (-not $stateRequireLast) { return $errs }
+    try {
+        $stObj = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $lastRaw = $stObj.last_committed_chapter
+        if ($null -eq $lastRaw -or -not (($lastRaw -is [int] -or $lastRaw -is [long]) -and -not ($lastRaw -is [bool]))) {
+            $errs += ('状态单校验：last_committed_chapter 不是整数 → {0}' -f $stateFile)
+        }
+        elseif ([long]$lastRaw -lt $Ch) {
+            $errs += ('状态单落后：last_committed_chapter={0} < 第{1}章（先 state_commit commit --chapter {1} 再闭环）' -f [long]$lastRaw, $Ch)
+        }
+    }
+    catch {
+        $errs += ('状态单校验：无法读取 {0}：{1}' -f $stateFile, $_.Exception.Message)
+    }
+    return $errs
+}
+
+function Test-ReportGates {
+    # 报告门（single 与 sweep 共用）：存在 zhuque → 报告 + 人工证据包 + 结构证据 + 正文段号交叉 + 证据存在性/规模
+    param([string]$ProjectRoot, [string]$Nnn, [long]$Ch, [bool]$HasZhuque)
+    $msgs = @()
+    if (-not $HasZhuque) { return @{ Status = 'skipped'; Msgs = $msgs } }
+    $reportDir = Join-Path $ProjectRoot '报告'
+    $reportResolved = Resolve-ChapterFile -BaseDir $reportDir -Nnn $Nnn -Ch $Ch -Suffix '_全量审核报告.md'
+    if ($null -eq $reportResolved.Path -or -not (Test-Path -LiteralPath $reportResolved.Path -PathType Leaf)) {
+        $expected = ($reportResolved.Candidates | ForEach-Object { Join-Path $reportDir $_ }) -join ' / '
+        return @{ Status = 'missing'; Msgs = @(('报告校验：存在 .done_zhuque，但未找到审核报告（疑似只造标记未写报告）：{0}' -f $expected)); Warnings = $reportResolved.Warnings }
+    }
+    $reportPath = $reportResolved.Path
+    $reportText = [System.IO.File]::ReadAllText($reportPath, $enc)
+    if (-not $reportText.Contains($sectionTitle)) {
+        return @{ Status = 'no-section'; Msgs = @(('报告校验：审核报告未出现「{0}」节标题（4.1e 可能未真正执行）：{1}' -f $sectionTitle, $reportPath)); Warnings = $reportResolved.Warnings }
+    }
+    $hits = @()
+    $strongHits = @()
+    foreach ($rule in $evidenceRules) {
+        if ([regex]::IsMatch($reportText, $rule.Pattern)) {
+            $hits += $rule.Name
+            if ($rule.Strong) { $strongHits += $rule.Name }
+        }
+    }
+    if (($hits.Count -lt $minHits) -or ($requireStrong -and ($strongHits.Count -lt 1))) {
+        $hitTxt = if ($hits.Count) { $hits -join ', ' } else { '（无）' }
+        $strongTxt = if ($strongHits.Count) { $strongHits -join ', ' } else { '（无）' }
+        $strongClause = ''
+        if ($requireStrong) { $strongClause = ' 且须含强证据：' + (($evidenceRules | Where-Object { $_.Strong } | ForEach-Object { $_.Name }) -join ' / ') }
+        return @{ Status = 'weak-section'; Msgs = @(('报告校验：报告含「人工证据包」标题但结构证据不足（证据类别命中 {0}/≥{1}{2}；强证据=人工段/人工注入/段落位置与段号或字数邻接）。命中类别：{3}；强证据：{4} → {5}' -f $hits.Count, $minHits, $strongClause, $hitTxt, $strongTxt, $reportPath)); Warnings = $reportResolved.Warnings }
+    }
+    $bodyFile = Find-BodyFile -ProjectRoot $ProjectRoot -Nnn $Nnn -Ch $Ch
+    if ($null -ne $bodyFile) {
+        $paraMatches = [regex]::Matches($reportText, $claimParaRe)
+        $maxClaim = 0
+        foreach ($m in $paraMatches) {
+            $n = 0
+            if ([int]::TryParse($m.Groups[1].Value, [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$n)) {
+                if ($n -gt $maxClaim) { $maxClaim = $n }
+            }
+        }
+        $bodyText = [System.IO.File]::ReadAllText($bodyFile, $enc)
+        $paraN = @(Split-BodyParagraphs -Text $bodyText).Count
+        if ($maxClaim -gt $paraN) {
+            # paraN == 0（空正文）同样报错：段号声明不得被空正文吞掉（与 py check_body_claims 同口径）
+            $msgs += ('正文交叉校验：报告声明最大段号 第{0}段，但正文仅约 {1} 段（报告段号必须落在正文范围内）→ {2}' -f $maxClaim, $paraN, $bodyFile)
+        }
+        $msgs += @(Test-Evidence -ReportText $reportText -BodyText $bodyText -ParaN $paraN -BodyPath $bodyFile)
+    }
+    $st = if ($msgs.Count -gt 0) { 'body-mismatch' } else { 'ok' }
+    return @{ Status = $st; Msgs = $msgs; Warnings = $reportResolved.Warnings }
+}
+
+function Get-SweepChapters {
+    # 扫描范围 = .done 章号 ∪ 正文章号（零填充/不填充双形名同收；解析失败跳过）
+    $chs = @{}
+    $doneDirSweep = Join-Path $ProjectPath '.done'
+    if (Test-Path -LiteralPath $doneDirSweep -PathType Container) {
+        Get-ChildItem -LiteralPath $doneDirSweep -Filter '第*章_*.done' -File -ErrorAction SilentlyContinue | ForEach-Object {
+            # 任一 第N章_*.done 标记都算该章在场（不止 chapter.done）——只认 chapter.done
+            # 会让「删 chapter.done+正文、留其余标记」的漂移章从 sweep 视野消失
+            if ($_.Name -match '^第(\d+)章_.*\.done$') {
+                $n = 0
+                if ([int]::TryParse($Matches[1], [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$n) -and $n -ge 1) { $chs[$n] = $true }
+            }
+        }
+    }
+    $bodyDirSweep = Join-Path $ProjectPath '正文'
+    if (Test-Path -LiteralPath $bodyDirSweep -PathType Container) {
+        Get-ChildItem -LiteralPath $bodyDirSweep -File -ErrorAction SilentlyContinue | ForEach-Object {
+            if ($_.Name -match '^第(\d+)章') {
+                $n = 0
+                if ([int]::TryParse($Matches[1], [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$n) -and $n -ge 1) { $chs[$n] = $true }
+            }
+        }
+    }
+    return @($chs.Keys | Sort-Object)
+}
+
+function Test-ChapterGates {
+    # 单章全量门禁（sweep 口径）：标记 + chapter.done + 报告 + 状态单 + 阶段/文件/内容门禁
+    param([long]$Ch)
+    $errs = @()
+    $nnn = '{0:D3}' -f $Ch
+    $required = @($rules.base_marks | ForEach-Object { [string]$_ })
+    if (($Ch % 10) -eq 0) { $required += 'innovation' }
+    if ($stateOn) { $required += $stateMarkName }
+    $present = @()
+    foreach ($mark in $required) {
+        $r = Test-MarkerByChapter -DoneDir $doneDir -Nnn $nnn -Ch $Ch -Suffix ('_{0}.done' -f $mark)
+        if ($r.State -eq 'missing') { $errs += ('缺 {0} .done' -f $mark) }
+        elseif ($r.State -eq 'nonempty') { $errs += ('{0} .done 非空（标准=size0）' -f $mark) }
+        elseif ($r.State -eq 'present') { $present += $mark }
+    }
+    $cs = Test-MarkerByChapter -DoneDir $doneDir -Nnn $nnn -Ch $Ch -Suffix '_chapter.done'
+    if ($cs.State -eq 'missing') { $errs += '缺 chapter.done' }
+    elseif ($cs.State -eq 'nonempty') { $errs += 'chapter.done 非空（标准=size0）' }
+    $reportInfo = Test-ReportGates -ProjectRoot $ProjectPath -Nnn $nnn -Ch $Ch -HasZhuque ($present -contains 'zhuque')
+    $errs += @($reportInfo.Msgs)
+    $errs += @(Test-StateGate -ProjectPath $ProjectPath -Ch $Ch)
+    $errs += @(Test-PhaseCompress -ProjectRoot $ProjectPath -Ch $Ch)
+    $errs += @(Test-FileGates -ProjectRoot $ProjectPath -Ch $Ch)
+    $errs += @(Test-ContentChecks -ProjectRoot $ProjectPath -Ch $Ch)
+    return $errs
+}
+
+function Invoke-Sweep {
+    # --sweep：全量审计所有已闭环章（事后漂移兜底：改稿/删档案/删摘要不再逃逸核验）
+    # 结果经 $script:sweepRc 返回（输出走 Write-Output 正常回显；禁 exit (fn) 形态——会吞函数输出）
+    $script:sweepRc = 0
+    $chs = @(Get-SweepChapters)
+    if ($chs.Count -eq 0) {
+        Write-Output ('【check-done --sweep】项目={0} 无可扫描章节（.done 与 正文 均无章号）' -f $ProjectPath)
+        return
+    }
+    Write-Output ('【check-done --sweep】项目={0} 扫描 {1} 章（.done ∪ 正文）' -f $ProjectPath, $chs.Count)
+    $allErrs = @()
+    foreach ($ch in $chs) {
+        $errs = @(Test-ChapterGates -Ch $ch)
+        if ($errs.Count -gt 0) {
+            $allErrs += ('第{0}章：' -f $ch + ($errs -join '；'))
+        }
+    }
+    if ($allErrs.Count -gt 0) {
+        $script:sweepRc = 1
+        Write-Output ('❌ sweep 发现 {0} 章异常（上限显示 50 条）：' -f $allErrs.Count)
+        $shown = @($allErrs | Select-Object -First 50)
+        foreach ($e in $shown) { Write-Output ('  ' + $e) }
+        return
+    }
+    Write-Output ('✅ sweep 通过：{0} 章全部有效（标记/报告/状态单/阶段/文件/内容门禁）' -f $chs.Count)
+}
+
+if ($Chapter -lt 1 -and -not $Sweep) {
     Write-Output ('❌ 章节号无效：{0}（应为 ≥1 的整数）' -f $Chapter)
     exit 1
 }
@@ -108,18 +398,21 @@ if (-not (Test-Path -LiteralPath $ProjectPath -PathType Container)) {
 }
 
 $doneDir = Join-Path $ProjectPath '.done'
-if (-not (Test-Path -LiteralPath $doneDir -PathType Container)) {
+# .done 目录检查仅限单章模式：--sweep 不带 .done 也须能扫正文（与 py 同口径；
+# sweep 的 Test-ChapterGates 对缺目录按全缺标记处理）
+if (-not $Sweep -and -not (Test-Path -LiteralPath $doneDir -PathType Container)) {
     Write-Output ('❌ 缺少 .done 目录：{0}（项目可能未初始化写后流水线）' -f $doneDir)
     exit 1
 }
-
 $nnn = '{0:d3}' -f $Chapter
 
-$rulesPath = Join-Path $PSScriptRoot 'check-done-rules.json'
-if (-not (Test-Path -LiteralPath $rulesPath -PathType Leaf)) {
-    Write-Output ('❌ 缺少规则单源：{0}' -f $rulesPath)
-    exit 1
-}
+function Load-Rules {
+    # 规则单源加载 + schema 校验（单一入口：single 模式与 --sweep 共用；失败 exit1 fail-closed）
+    $rulesPath = Join-Path $PSScriptRoot 'check-done-rules.json'
+    if (-not (Test-Path -LiteralPath $rulesPath -PathType Leaf)) {
+        Write-Output ('❌ 缺少规则单源：{0}' -f $rulesPath)
+        exit 1
+    }
 try {
     $rawRules = Get-Content -LiteralPath $rulesPath -Raw -Encoding UTF8 -ErrorAction Stop
 } catch {
@@ -215,85 +508,101 @@ if ($rcErrs.Count -gt 0) {
     Write-Output ('❌ 规则单源校验失败：{0}（{1}）' -f $rulesPath, ($rcErrs -join '；'))
     exit 1
 }
-$required = @($rules.base_marks | ForEach-Object { [string]$_ })
-if (($Chapter % 10) -eq 0) {
-    $required += 'innovation'
-}
-$sectionTitle = [string]$rules.section_title
-$minHits = [long]$rules.min_hits
-$requireStrong = [bool]$rules.require_strong
-$claimParaRe = [string]$rules.claim_para_pattern
-$evidenceRules = @()
-foreach ($r in $rules.evidence_rules) {
-    $evidenceRules += @{ Name = [string]$r.name; Pattern = [string]$r.pattern; Strong = [bool]$r.strong }
-}
-$strongNames = @($evidenceRules | Where-Object { $_.Strong } | ForEach-Object { $_.Name })
-$taskSheetDirs = @($rules.task_sheet.dirs | ForEach-Object { [string]$_ })
-$stateMarkName = 'state'
-$stateRel = '记忆系统/_state.json'
-$stateRequireLast = $true
-$stateAutoWhen = $true
-if ($rules.state_mark) {
-    if ($rules.state_mark.name) { $stateMarkName = [string]$rules.state_mark.name }
-    if ($rules.state_mark.state_file) { $stateRel = [string]$rules.state_mark.state_file }
-    if ($null -ne $rules.state_mark.require_last_committed) { $stateRequireLast = [bool]$rules.state_mark.require_last_committed }
-    if ($null -ne $rules.state_mark.auto_when_state_file) { $stateAutoWhen = [bool]$rules.state_mark.auto_when_state_file }
+return $rules
 }
 
-$stateFile = Join-Path $ProjectPath ($stateRel -replace '/', [string][char]92)
-$stateOn = $stateAutoWhen -and (Test-Path -LiteralPath $stateFile -PathType Leaf)
-$stateErrs = @()
-if ($stateOn) { $required += $stateMarkName }
-$taskSheetSuffix = [string]$rules.task_sheet.suffix
-$taskSections = @($rules.task_sheet.required_sections | ForEach-Object { [string]$_ })
-$taskItemMark = [string]$rules.task_sheet.required_item_mark
-$phaseEnabled = $false
-$phaseLen = [long]10
-$phaseDirRel = '记忆系统/阶段'
-$phaseNameTpl = '阶段{n}_第{start}-{end}章.md'
-if ($rules.phase_compress) {
-    if ($null -ne $rules.phase_compress.enabled) { $phaseEnabled = [bool]$rules.phase_compress.enabled }
-    if ($null -ne $rules.phase_compress.phase_length) { $phaseLen = [long]$rules.phase_compress.phase_length }
-    if ($rules.phase_compress.phase_dir) { $phaseDirRel = [string]$rules.phase_compress.phase_dir }
-    if ($rules.phase_compress.phase_name_template) { $phaseNameTpl = [string]$rules.phase_compress.phase_name_template }
-}
-$fileGates = @()
-if ($rules.file_gates -and $rules.file_gates.gates) {
-    foreach ($g in $rules.file_gates.gates) {
-        if ($null -eq $g -or $g -isnot [pscustomobject]) { continue }
-        $fileGates += @{
-            Name = [string]$g.name
-            Desc = [string]$g.desc
-            Enabled = $(if ($null -ne $g.enabled) { [bool]$g.enabled } else { $true })
-            EveryN = [long]$g.every_n
-            PathTemplate = [string]$g.path_template
-            RequireNonempty = $(if ($null -ne $g.require_nonempty) { [bool]$g.require_nonempty } else { $false })
-            UseGlob = $(if ($null -ne $g.use_glob) { [bool]$g.use_glob } else { $false })
-            MissingOk = $(if ($null -ne $g.missing_ok) { [bool]$g.missing_ok } else { $false })
+function Init-RuleGlobals {
+    # 规则单源派生变量（single 模式与 --sweep 共用；$script: 前缀写脚本级作用域，供主流程与 sweep 函数读取）
+    $rules = Load-Rules
+    $script:rules = $rules
+    $script:required = @($rules.base_marks | ForEach-Object { [string]$_ })
+    if (($Chapter % 10) -eq 0) { $script:required += 'innovation' }
+    $script:sectionTitle = [string]$rules.section_title
+    $script:minHits = [long]$rules.min_hits
+    $script:requireStrong = [bool]$rules.require_strong
+    $script:claimParaRe = [string]$rules.claim_para_pattern
+    $script:bodyGlobs = @()
+    if ($rules.body_globs) { $script:bodyGlobs = @($rules.body_globs | ForEach-Object { [string]$_ }) }
+    $script:evidenceRules = @()
+    foreach ($r in $rules.evidence_rules) {
+        $script:evidenceRules += @{ Name = [string]$r.name; Pattern = [string]$r.pattern; Strong = [bool]$r.strong }
+    }
+    $script:strongNames = @($script:evidenceRules | Where-Object { $_.Strong } | ForEach-Object { $_.Name })
+    # 证据存在性/规模校验规则注册（强证据规则分类；py _init_evidence_rules 同口径）
+    # 名含「300」的强规则声明按前缀归入下限口径提取，不单独分类（原「最长单段≥300」判定
+    # 与「合计≥300字」聚合语义冲突，已统一为：实际合计 ≥ 声明值）
+    $script:evParaRules = @()
+    $script:evTotalRules = @()
+    foreach ($_er in $script:evidenceRules) {
+        if (-not $_er.Strong) { continue }
+        if ($_er.Name -like '*段号') { $script:evParaRules += $_er }
+        elseif ($_er.Name -like '*字数') { $script:evTotalRules += $_er }
+    }
+    $script:taskSheetDirs = @($rules.task_sheet.dirs | ForEach-Object { [string]$_ })
+    $script:stateMarkName = 'state'
+    $script:stateRel = '记忆系统/_state.json'
+    $script:stateRequireLast = $true
+    $script:stateAutoWhen = $true
+    if ($rules.state_mark) {
+        if ($rules.state_mark.name) { $script:stateMarkName = [string]$rules.state_mark.name }
+        if ($rules.state_mark.state_file) { $script:stateRel = [string]$rules.state_mark.state_file }
+        if ($null -ne $rules.state_mark.require_last_committed) { $script:stateRequireLast = [bool]$rules.state_mark.require_last_committed }
+        if ($null -ne $rules.state_mark.auto_when_state_file) { $script:stateAutoWhen = [bool]$rules.state_mark.auto_when_state_file }
+    }
+    $script:stateFile = Join-Path $ProjectPath ($script:stateRel -replace '/', [string][char]92)
+    $script:stateOn = $script:stateAutoWhen -and (Test-Path -LiteralPath $script:stateFile -PathType Leaf)
+    if ($script:stateOn) { $script:required += $script:stateMarkName }
+    $script:taskSheetSuffix = [string]$rules.task_sheet.suffix
+    $script:taskSections = @($rules.task_sheet.required_sections | ForEach-Object { [string]$_ })
+    $script:taskItemMark = [string]$rules.task_sheet.required_item_mark
+    $script:phaseEnabled = $false
+    $script:phaseLen = [long]10
+    $script:phaseDirRel = '记忆系统/阶段'
+    $script:phaseNameTpl = '阶段{n}_第{start}-{end}章.md'
+    if ($rules.phase_compress) {
+        if ($null -ne $rules.phase_compress.enabled) { $script:phaseEnabled = [bool]$rules.phase_compress.enabled }
+        if ($null -ne $rules.phase_compress.phase_length) { $script:phaseLen = [long]$rules.phase_compress.phase_length }
+        if ($rules.phase_compress.phase_dir) { $script:phaseDirRel = [string]$rules.phase_compress.phase_dir }
+        if ($rules.phase_compress.phase_name_template) { $script:phaseNameTpl = [string]$rules.phase_compress.phase_name_template }
+    }
+    $script:fileGates = @()
+    if ($rules.file_gates -and $rules.file_gates.gates) {
+        foreach ($g in $rules.file_gates.gates) {
+            if ($null -eq $g -or $g -isnot [pscustomobject]) { continue }
+            $script:fileGates += @{
+                Name = [string]$g.name
+                Desc = [string]$g.desc
+                Enabled = $(if ($null -ne $g.enabled) { [bool]$g.enabled } else { $true })
+                EveryN = [long]$g.every_n
+                PathTemplate = [string]$g.path_template
+                RequireNonempty = $(if ($null -ne $g.require_nonempty) { [bool]$g.require_nonempty } else { $false })
+                UseGlob = $(if ($null -ne $g.use_glob) { [bool]$g.use_glob } else { $false })
+                MissingOk = $(if ($null -ne $g.missing_ok) { [bool]$g.missing_ok } else { $false })
+            }
+        }
+    }
+    $script:contentChecks = @()
+    if ($rules.content_checks -and $rules.content_checks.checks) {
+        foreach ($cc in $rules.content_checks.checks) {
+            if ($null -eq $cc -or $cc -isnot [pscustomobject]) { continue }
+            $script:contentChecks += @{
+                Name = [string]$cc.name
+                Desc = [string]$cc.desc
+                Enabled = $(if ($null -ne $cc.enabled) { [bool]$cc.enabled } else { $true })
+                EveryN = [long]$cc.every_n
+                DigestFile = [string]$cc.digest_file
+                RequireStateFile = $(if ($null -ne $cc.require_state_file) { [bool]$cc.require_state_file } else { $true })
+                proof_file = [string]$cc.proof_file
+                state_path = [string]$cc.state_path
+                state_field = [string]$cc.state_field
+                min_files = $(if ($null -ne $cc.min_files) { [int]$cc.min_files } else { [int]3 })
+                min_extracts = $(if ($null -ne $cc.min_extracts_per_file) { [int]$cc.min_extracts_per_file } else { [int]2 })
+                min_chars = $(if ($null -ne $cc.min_chars_per_extract) { [int]$cc.min_chars_per_extract } else { [int]6 })
+                RequireWhenState = $(if ($null -ne $cc.require_when_state) { [bool]$cc.require_when_state } else { $false })
+            }
         }
     }
 }
-$contentChecks = @()
-if ($rules.content_checks -and $rules.content_checks.checks) {
-    foreach ($cc in $rules.content_checks.checks) {
-        if ($null -eq $cc -or $cc -isnot [pscustomobject]) { continue }
-        $contentChecks += @{
-            Name = [string]$cc.name
-            Desc = [string]$cc.desc
-            Enabled = $(if ($null -ne $cc.enabled) { [bool]$cc.enabled } else { $true })
-            EveryN = [long]$cc.every_n
-            DigestFile = [string]$cc.digest_file
-            RequireStateFile = $(if ($null -ne $cc.require_state_file) { [bool]$cc.require_state_file } else { $true })
-            proof_file = [string]$cc.proof_file
-            state_path = [string]$cc.state_path
-            state_field = [string]$cc.state_field
-            min_files = $(if ($null -ne $cc.min_files) { [int]$cc.min_files } else { [int]3 })
-            min_extracts = $(if ($null -ne $cc.min_extracts_per_file) { [int]$cc.min_extracts_per_file } else { [int]2 })
-            min_chars = $(if ($null -ne $cc.min_chars_per_extract) { [int]$cc.min_chars_per_extract } else { [int]6 })
-        }
-    }
-}
-
 function Get-ChapterCandidates {
     param([string]$Nnn, [long]$Ch, [string]$Suffix)
     $candidates = @(
@@ -331,43 +640,6 @@ function Test-MarkerByChapter {
     return @{ State = (Test-MarkerState -Path $resolved.Path); Warnings = $resolved.Warnings }
 }
 
-function Count-BodyParagraphs {
-    param([string]$Text)
-    $blocks = New-Object System.Collections.Generic.List[string]
-    $cur = New-Object System.Collections.Generic.List[string]
-    # 切行集合与 py str.splitlines() 同口径（LF/CRLF/CR/VT/FF/\x1c-\x1e/\x85/U+2028/U+2029；py 不切 \x1f），防边界反向裁决
-    foreach ($raw in ($Text -split '\r\n|\r|\v|\f|[\x1c-\x1e]|\x85|\u2028|\u2029|\n')) {
-        $line = $raw.Trim($wsChars)
-        if ($line -eq '') {
-            if ($cur.Count -gt 0) { $blocks.Add(($cur -join "`n")); $cur.Clear() }
-            continue
-        }
-        $cur.Add($line)
-    }
-    if ($cur.Count -gt 0) { $blocks.Add(($cur -join "`n")) }
-    if ($blocks.Count -eq 0) { return 0 }
-    $start = 0
-    if ($blocks.Count -gt 1) {
-        # 标题判定（与 check-done.py count_body_paragraphs 逐字同口径）：
-        # 首块前 40 个 UTF-16 码元内含「第」或「章」→ 视为标题、段号去掉标题块。
-        $head = $blocks[0]
-        if ($head.Length -gt 40) { $head = $head.Substring(0, 40) }
-        if ($head.Contains('第') -or $head.Contains('章')) { $start = 1 }
-    }
-    $body = @()
-    for ($i = $start; $i -lt $blocks.Count; $i++) { $body += $blocks[$i] }
-    if ($blocks.Count -eq 1 -and $blocks[0].Contains("`n")) {
-        $lines = @($blocks[0] -split "`n" | Where-Object { $_.Trim($wsChars) -ne '' })
-        if ($lines.Count -gt 1) {
-            if ($lines[0].StartsWith('第')) { return [Math]::Max(0, $lines.Count - 1) }
-            return $lines.Count
-        }
-    }
-    return $body.Count
-}
-
-$bodyGlobs = @()
-if ($rules.body_globs) { $bodyGlobs = @($rules.body_globs | ForEach-Object { [string]$_ }) }
 function Find-BodyFile {
     param([string]$ProjectRoot, [string]$Nnn, [long]$Ch)
     $bodyDir = Join-Path $ProjectRoot '正文'
@@ -508,8 +780,11 @@ function Test-ContentChecks {
             if ([string]::IsNullOrEmpty($digestRel)) { $digestRel = '.story/text-digests.json' }
             $digestPath = Join-Path $ProjectRoot ($digestRel -replace '/', [string][char]92)
             if (-not (Test-Path -LiteralPath $digestPath -PathType Leaf)) {
-                # 无指纹文件 → 跳过（与 py 同口径；核心场景=文件存在但内容不匹配仍严格报错）
-                continue
+                # 新架构项目（存在 _state.json）+ RequireWhenState → 缺账本即硬红（防「从未跑 digest」致指纹层整体失效）
+                if ($chk.RequireWhenState -and (Test-Path -LiteralPath (Join-Path $ProjectRoot '记忆系统\_state.json') -PathType Leaf)) {
+                    $errs += ('内容门禁 text_digest：新架构项目（存在 _state.json）缺指纹账本 {0}（防改稿未刷指纹失去防线）→ 先跑 text_guard digest --chapter N 生成账本{1}' -f $digestPath, $suffix)
+                }
+                continue  # 旧架构项目无 state 文件：维持跳过（与 py 同口径）
             }
             try {
                 $data = Get-Content -LiteralPath $digestPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -654,6 +929,12 @@ function Test-TaskSheet {
     return @{ Status = 'ok'; Errors = @() }
 }
 
+if ($Sweep) {
+    $null = Init-RuleGlobals  # sweep 也走规则单源（阶段/文件/内容门禁同口径）
+    Invoke-Sweep
+    exit $script:sweepRc
+}
+$null = Init-RuleGlobals
 $present = @()
 $nonempty = @()
 $missing = @()
@@ -679,70 +960,15 @@ $chapterState = $chapterResolved.State
 $hasChapter = ($chapterState -eq 'present') -or ($chapterState -eq 'nonempty' -and $AllowNonEmpty)
 $hasZhuque = $present -contains 'zhuque'
 
-# 报告硬校验（有 zhuque）：标题 + 结构证据 + 正文段号交叉
+# 报告硬校验（有 zhuque）：标题 + 结构证据 + 正文段号交叉 + 证据存在性/规模（与 --sweep 共用 Test-ReportGates）
 $reportStatus = 'skipped'
 $reportMsgs = @()
 
 if ($hasZhuque) {
-    $reportDir = Join-Path $ProjectPath '报告'
-    $reportResolved = Resolve-ChapterFile -BaseDir $reportDir -Nnn $nnn -Ch $Chapter -Suffix '_全量审核报告.md'
-    if ($reportResolved.Warnings.Count) { $nameConflicts += $reportResolved.Warnings }
-    $reportPath = $reportResolved.Path
-    $reportCandidates = $reportResolved.Candidates
-    if ($null -eq $reportPath -or -not (Test-Path -LiteralPath $reportPath -PathType Leaf)) {
-        $reportStatus = 'missing'
-        $expected = ($reportCandidates | ForEach-Object { Join-Path $reportDir $_ }) -join ' / '
-        $reportMsgs += ('报告校验：存在 .done_zhuque，但未找到审核报告（疑似只造标记未写报告）：{0}' -f $expected)
-    }
-    else {
-        $reportText = [System.IO.File]::ReadAllText($reportPath, $enc)
-        if (-not $reportText.Contains($sectionTitle)) {
-            $reportStatus = 'no-section'
-            $reportMsgs += ('报告校验：审核报告未出现「{0}」节标题（4.1e 可能未真正执行）：{1}' -f $sectionTitle, $reportPath)
-        }
-        else {
-            $hits = @()
-            $strongHits = @()
-            foreach ($rule in $evidenceRules) {
-                if ([regex]::IsMatch($reportText, $rule.Pattern)) {
-                    $hits += $rule.Name
-                    if ($rule.Strong) { $strongHits += $rule.Name }
-                }
-            }
-            if (($hits.Count -lt $minHits) -or ($requireStrong -and $strongHits.Count -lt 1)) {
-                if ($hits.Count) { $hitTxt = ($hits -join ', ') } else { $hitTxt = '（无）' }
-                if ($strongHits.Count) { $strongTxt = ($strongHits -join ', ') } else { $strongTxt = '（无）' }
-                $reportStatus = 'weak-section'
-                $strongClause = ''
-                if ($requireStrong) { $strongClause = ' 且须含强证据：' + ($strongNames -join ' / ') }
-                $reportMsgs += ('报告校验：报告含「人工证据包」标题但结构证据不足（证据类别命中 {0}/≥{1}{2}；强证据=人工段/人工注入/段落位置与段号或字数邻接）。命中类别：{3}；强证据：{4} → {5}' -f $hits.Count, $minHits, $strongClause, $hitTxt, $strongTxt, $reportPath)
-            }
-            else {
-                $bodyFile = Find-BodyFile -ProjectRoot $ProjectPath -Nnn $nnn -Ch $Chapter
-                $bodyFail = $false
-                if ($null -ne $bodyFile) {
-                    $paraMatches = [regex]::Matches($reportText, $claimParaRe)
-                    $maxClaim = 0
-                    foreach ($m in $paraMatches) {
-                        $n = 0
-                        if ([int]::TryParse($m.Groups[1].Value, [ref]$n)) {
-                            if ($n -gt $maxClaim) { $maxClaim = $n }
-                        }
-                    }
-                    if ($maxClaim -gt 0) {
-                        $bodyText = [System.IO.File]::ReadAllText($bodyFile, $enc)
-                        $paraN = Count-BodyParagraphs -Text $bodyText
-                        if ($paraN -gt 0 -and $maxClaim -gt $paraN) {
-                            $bodyFail = $true
-                            $reportStatus = 'body-mismatch'
-                            $reportMsgs += ('正文交叉校验：报告声明最大段号 第{0}段，但正文仅约 {1} 段（报告段号必须落在正文范围内）→ {2}' -f $maxClaim, $paraN, $bodyFile)
-                        }
-                    }
-                }
-                if (-not $bodyFail) { $reportStatus = 'ok' }
-            }
-        }
-    }
+    $reportInfo = Test-ReportGates -ProjectRoot $ProjectPath -Nnn $nnn -Ch $Chapter -HasZhuque $true
+    if ($reportInfo.Warnings.Count) { $nameConflicts += $reportInfo.Warnings }
+    $reportStatus = $reportInfo.Status
+    $reportMsgs = @($reportInfo.Msgs)
 }
 
 $nnnOut = $nnn
@@ -769,21 +995,7 @@ else {
     Write-Output 'chapter.done：不存在'
 }
 Write-Output ('报告校验：{0}（{1}）' -f $reportStatus, $reportModeTxt)
-if ($stateOn -and $stateRequireLast) {
-    try {
-        $stObj = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
-        $lastRaw = $stObj.last_committed_chapter
-        if ($null -eq $lastRaw -or -not ($lastRaw -is [int] -or $lastRaw -is [long])) {
-            $stateErrs += ('状态单校验：last_committed_chapter 不是整数 → {0}' -f $stateFile)
-        }
-        elseif ([long]$lastRaw -lt $Chapter) {
-            $stateErrs += ('状态单落后：last_committed_chapter={0} < 第{1}章（先 state_commit commit --chapter {1} 再闭环）' -f [long]$lastRaw, $Chapter)
-        }
-    }
-    catch {
-        $stateErrs += ('状态单校验：无法读取 {0}：{1}' -f $stateFile, $_.Exception.Message)
-    }
-}
+$stateErrs = @(Test-StateGate -ProjectPath $ProjectPath -Ch $Chapter)
 if ($stateOn) { Write-Output ('状态单：required（{0} 存在）' -f $stateRel) }
 elseif (-not $stateAutoWhen) { Write-Output '状态单：skipped（auto_when_state_file=false，走旧路径）' }
 else { Write-Output '状态单：skipped（无 _state.json，走旧路径）' }

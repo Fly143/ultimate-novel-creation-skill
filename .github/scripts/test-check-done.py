@@ -48,6 +48,7 @@ FLAG_MAP = {
     "--include-chapter-done": "-IncludeChapterDone",
     "--allow-non-empty": "-AllowNonEmpty",
     "--require-task-sheet": "-RequireTaskSheet",
+    "--sweep": "-Sweep",
 }
 
 
@@ -253,13 +254,17 @@ def write_report(project: Path, chapter: int, body: str, pad: bool = True) -> No
     (d / f"第{nnn}章_全量审核报告.md").write_text(body, encoding="utf-8")
 
 
-def write_body(project: Path, chapter: int, paragraphs: int, pad: bool = True) -> None:
+def write_body(project: Path, chapter: int, paragraphs: int, pad: bool = True, long_at: tuple[int, ...] = ()) -> None:
+    """正文夹具（标题后空行，与真实正文格式一致：标题独立成块）；long_at 指定段号写长段（人工证据存在性/规模校验夹具用）。"""
     d = project / "正文"
     d.mkdir(parents=True, exist_ok=True)
     nnn = f"{chapter:03d}" if pad else str(chapter)
-    lines = [f"第{nnn}章 测试章"]
+    lines = [f"第{nnn}章 测试章", ""]
     for i in range(1, paragraphs + 1):
-        lines.append(f"这是第{i}段正文，用于交叉校验段号上限。")
+        if i in long_at:
+            lines.append("长段落人工痕迹正文，人工介入段不会被检测器判定为机器生成。" * 6)
+        else:
+            lines.append(f"这是第{i}段正文，用于交叉校验段号上限。")
         lines.append("")
     (d / f"第{nnn}章_测试章.txt").write_text("\n".join(lines), encoding="utf-8")
 
@@ -415,7 +420,7 @@ def _run(results: list[bool]) -> int:
             # 默认硬门禁：齐标记+chapter 但无报告 → exit1
             p3 = tmp_path / "p3"
             empty_done(p3, 1, BASE)
-            write_body(p3, 1, 10)
+            write_body(p3, 1, 10, long_at=(3, 7))
             results += check_engines(
                 "默认 空标记齐+chapter+无报告 → exit1",
                 True,
@@ -538,7 +543,7 @@ def _run(results: list[bool]) -> int:
             empty_done(p4, 1, BASE)
             (p4 / ".done" / "第001章_merge.done").write_text("FAKE", encoding="utf-8")
             write_report(p4, 1, GOOD_REPORT)
-            write_body(p4, 1, 10)
+            write_body(p4, 1, 10, long_at=(3, 7))
             results += check_engines(
                 "非空标记 → exit1",
                 True,
@@ -559,7 +564,7 @@ def _run(results: list[bool]) -> int:
             )
             empty_done(p5, 10, ["innovation"])
             write_report(p5, 10, GOOD_REPORT)
-            write_body(p5, 10, 10)
+            write_body(p5, 10, 10, long_at=(3, 7))
             # 阶段压缩门禁（phase_compress）：10 倍数章缺阶段压缩文件 → exit1
             results += check_engines(
                 "ch10 缺阶段压缩文件 → exit1",
@@ -588,7 +593,7 @@ def _run(results: list[bool]) -> int:
             p5b = tmp_path / "p5b"
             empty_done(p5b, 9, BASE)
             write_report(p5b, 9, GOOD_REPORT)
-            write_body(p5b, 9, 10)
+            write_body(p5b, 9, 10, long_at=(3, 7))
             (p5b / "报告" / "第009章_章节档案.md").unlink()  # empty_done 已建档案，删掉测缺失
             results += check_engines(
                 "ch9 缺章节档案（archive每章门禁）→ exit1",
@@ -623,7 +628,7 @@ def _run(results: list[bool]) -> int:
             p6 = tmp_path / "p6"
             empty_done(p6, 1, BASE, pad=False)
             write_report(p6, 1, GOOD_REPORT, pad=False)
-            write_body(p6, 1, 10, pad=False)
+            write_body(p6, 1, 10, pad=False, long_at=(3, 7))
             results += check_engines(
                 "不填充章号 第1章 → exit0",
                 True,
@@ -637,7 +642,7 @@ def _run(results: list[bool]) -> int:
                 (p7 / ".done" / f"第1章_{mark}.done").write_bytes(b"")
             (p7 / ".done" / "第1章_chapter.done").write_bytes(b"")
             write_report(p7, 1, GOOD_REPORT)
-            write_body(p7, 1, 10)
+            write_body(p7, 1, 10, long_at=(3, 7))
 
             def dual_chapter_warns(engine: str) -> bool:
                 code, out = run(p7, 1, engine=engine)
@@ -676,7 +681,7 @@ def _run(results: list[bool]) -> int:
             p8 = tmp_path / "p8"
             empty_done(p8, 1, BASE)
             write_report(p8, 1, GOOD_REPORT)
-            write_body(p8, 1, 10)
+            write_body(p8, 1, 10, long_at=(3, 7))
 
             # 1) 缺任务书 → require 下 exit1
             results += check_engines(
@@ -807,8 +812,21 @@ def _run(results: list[bool]) -> int:
             run_state("py", "draft", "--project", str(proj3), "--chapter", "1")
             txn = write_txn(proj3, 1, chapter_delta(1, "艾露"))
             run_state("py", "commit", "--project", str(proj3), "--chapter", "1", "--input", str(txn))
+            # 本用例测 state 门（13 项口径），不测 read_proof（Item 5：init 默认开启读取牌验）→ 弹字段走旧路径
+            _stj3 = json.loads((proj3 / "记忆系统" / "_state.json").read_text(encoding="utf-8-sig"))
+            _stj3.pop("read_proof_min_chapter", None)
+            (proj3 / "记忆系统" / "_state.json").write_text(json.dumps(_stj3, ensure_ascii=False, indent=2), encoding="utf-8")
             empty_done(proj3, 1, BASE)
             write_report(proj3, 1, GOOD_REPORT)
+            # 新架构项目（有 _state.json）text_digest 要求指纹账本在场：补正文 + 账本（require_when_state）
+            write_body(proj3, 1, 8, long_at=(3, 7))
+            import hashlib as _hl
+            _bf = proj3 / "正文" / "第001章_测试章.txt"
+            (proj3 / ".story").mkdir(exist_ok=True)
+            (proj3 / ".story" / "text-digests.json").write_text(
+                json.dumps({"chapters": {"001": {"file": "正文/第001章_测试章.txt",
+                                                  "sha256": _hl.sha256(_bf.read_bytes()).hexdigest()}}},
+                           ensure_ascii=False, indent=2), encoding="utf-8")
 
             def gate_missing(e):
                 (proj3 / ".done" / "第001章_state.done").unlink(missing_ok=True)  # commit 会自建，先删以测缺失路径
@@ -1157,7 +1175,8 @@ def _run(results: list[bool]) -> int:
             empty_done(p, 1, BASE)
             (p / "正文").mkdir()
             (p / "正文" / "第001章_试炼.txt").write_text(
-                "夜色压着山脊。\n\n老陈把烟掐了。\n\n风从谷口灌进来。\n", encoding="utf-8")
+                "夜色压着山脊。\n\n老陈把烟掐了。\n\n"
+                + "夜色压着山脊，风从谷底卷上来，远处灯火一盏一盏亮起来。" * 8 + "\n", encoding="utf-8")
             write_report(p, 1,
                          "# 审核报告\n## 人工证据包\n- 人工段注入：第{0}段，合计约320字\n"
                          "- 段落位置：第3段起\n- 结构破坏\n".format(claim_para))
@@ -1261,8 +1280,8 @@ def _run(results: list[bool]) -> int:
         _rj["state_mark"]["auto_when_state_file"] = False
         # 该用例 state={} 未渲染（测 12 项口径，非 state 一致性）→ 禁用 P5 避免被 state_consistency 拦截
         for _c in _rj.get("content_checks", {}).get("checks", []):
-            if isinstance(_c, dict) and _c.get("name") == "state_consistency":
-                _c["enabled"] = False
+            if isinstance(_c, dict) and _c.get("name") in ("state_consistency", "text_digest"):
+                _c["enabled"] = False  # 该用例 state={} 未渲染（测 12 项口径，非 state/digest 一致性）
         _rjp.write_text(json.dumps(_rj, ensure_ascii=False, indent=2), encoding="utf-8")
         p_auto = _nhd / "pauto"
         p_auto.mkdir()
@@ -1318,7 +1337,8 @@ def _run(results: list[bool]) -> int:
         empty_done(p_sep, 1, BASE)
         (p_sep / "正文").mkdir()
         (p_sep / "正文" / "第001章_试炼.txt").write_bytes(
-            (_sep.join(["夜色压着山脊。", "老陈把烟掐了。", "风从谷口灌进来。"]) + _sep).encode("utf-8"))
+            (_sep.join(["夜色压着山脊。", "老陈把烟掐了。",
+                        "夜色压着山脊，风从谷底卷上来，远处灯火一盏一盏亮起来。" * 8]) + _sep).encode("utf-8"))
         write_report(p_sep, 1,
                      "# 审核报告\n## 人工证据包\n- 人工段注入：第3段，合计约320字\n"
                      "- 段落位置：第3段起\n- 结构破坏\n")
@@ -1338,7 +1358,8 @@ def _run(results: list[bool]) -> int:
         lambda e, p=p_rd: (lambda r: r[0] == 1 and "报告校验：missing" in r[1])(run(p, 1, engine=e)))
 
 
-    # m) 空正文口径钉死：无可校验正文时跳过段号交叉（双引擎一致放行；收紧须双实现同步改）
+    # m) 空正文口径钉死（已收紧·双实现同步改）：空正文 + 段号声明 → 双引擎一致阻断
+    #    （原宽松口径=跳过段号交叉放行；空正文不得吞掉段号/字数声明，见五十轮 _ev_empty）
     p_eb = _nhd / "p_eb"
     p_eb.mkdir()
     empty_done(p_eb, 1, BASE)
@@ -1348,8 +1369,9 @@ def _run(results: list[bool]) -> int:
                  "# 审核报告\n## 人工证据包\n- 人工段注入：第999段，合计约320字\n"
                  "- 段落位置：第3段起\n- 结构破坏\n")
     _r_eb = {e: run(p_eb, 1, engine=e) for e in ENGINES}
-    _cross("[钉死口径] 空正文+超界段号 → 双引擎一致放行（当前宽松口径，收紧须双实现同步）", True,
-           lambda: _r_eb["py"][0] == _r_eb["ps1"][0] == 0 and _nl(_r_eb["py"][1]) == _nl(_r_eb["ps1"][1]))
+    _cross("[钉死口径] 空正文+超界段号 → 双引擎一致阻断（口径已收紧，双实现同步）", True,
+           lambda: _r_eb["py"][0] == _r_eb["ps1"][0] == 1
+           and "仅约 0 段" in _r_eb["py"][1] and "仅约 0 段" in _r_eb["ps1"][1])
 
 
     # r) 预算规则单源 schema/顶层形态校验：畸形输入双引擎同文案 fail-closed（py 曾对 {} 打 ✅ exit0）
@@ -1393,7 +1415,7 @@ def _run(results: list[bool]) -> int:
         proj.mkdir()
         empty_done(proj, 1, BASE)
         write_report(proj, 1, GOOD_REPORT)
-        write_body(proj, 1, 10)
+        write_body(proj, 1, 10, long_at=(3, 7))
         return d, proj
 
 
@@ -1465,7 +1487,7 @@ def _run(results: list[bool]) -> int:
     p_df.mkdir()
     empty_done(p_df, 1, BASE)
     write_report(p_df, 1, GOOD_REPORT)
-    write_body(p_df, 1, 10)
+    write_body(p_df, 1, 10, long_at=(3, 7))
     shutil.rmtree(p_df / ".done")
     (p_df / ".done").write_bytes(b"")
     results += check_engines(
@@ -1475,7 +1497,7 @@ def _run(results: list[bool]) -> int:
     p_sd.mkdir()
     empty_done(p_sd, 1, BASE)
     write_report(p_sd, 1, GOOD_REPORT)
-    write_body(p_sd, 1, 10)
+    write_body(p_sd, 1, 10, long_at=(3, 7))
     (p_sd / "记忆系统" / "_state.json").mkdir(parents=True)
     results += check_engines(
         "[修复] _state.json 为目录 → 双引擎同判 skipped exit0（-PathType Leaf）", True,
@@ -1802,7 +1824,7 @@ def _run(results: list[bool]) -> int:
         proj.mkdir()
         empty_done(proj, 1, BASE)
         write_report(proj, 1, GOOD_REPORT)
-        write_body(proj, 1, 10)
+        write_body(proj, 1, 10, long_at=(3, 7))
         sp = proj / "记忆系统" / "_state.json"
         sp.parent.mkdir(parents=True, exist_ok=True)
         sp.write_text(json.dumps({"schema_version": 1, "state_revision": 1, "book_title": "t",
@@ -1822,7 +1844,7 @@ def _run(results: list[bool]) -> int:
         proj.mkdir()
         empty_done(proj, 1, BASE)
         write_report(proj, 1, GOOD_REPORT + "\n人工段注入：第１２段完成。")
-        write_body(proj, 1, 10)
+        write_body(proj, 1, 10, long_at=(3, 7))
         rc, out = run(proj, 1, engine=engine)
         return rc == 0 and "未闭环" not in out  # 对齐 TryParse：全角段号安全跳过，双引擎同过
     results += check_engines("[六轮] claim 全角段号（第１２段）→ 双引擎同过（对齐 TryParse 跳过）", True, _claim12_ok)
@@ -1997,7 +2019,7 @@ def _run(results: list[bool]) -> int:
         proj = _nhd / f"p_cd3e9_{engine}"
         proj.mkdir()
         empty_done(proj, 1, BASE)
-        write_body(proj, 3000000000, 10)  # 正文按 3e9 章命名 → find_body 命中，正文交叉校验真实执行
+        write_body(proj, 3000000000, 10, long_at=(3, 7))  # 正文按 3e9 章命名 → find_body 命中，正文交叉校验真实执行
         (proj / ".done" / "第3000000000章_zhuque.done").write_bytes(b"")  # 报告校验挂在 zhuque 标记上，缺则 skipped
         (proj / "报告").mkdir(exist_ok=True)
         (proj / "报告" / "第3000000000章_全量审核报告.md").write_text(GOOD_REPORT, encoding="utf-8")
@@ -2189,7 +2211,7 @@ def _run(results: list[bool]) -> int:
         proj = _nhd / f"p_cross40_{engine}"
         proj.mkdir()
         empty_done(proj, 1, BASE)
-        write_body(proj, 3000000000, 10)
+        write_body(proj, 3000000000, 10, long_at=(3, 7))
         (proj / ".done" / "第3000000000章_zhuque.done").write_bytes(b"")
         (proj / "报告").mkdir(exist_ok=True)
         (proj / "报告" / "第3000000000章_全量审核报告.md").write_text(GOOD_REPORT + "\n人工段注入：第40段完成。", encoding="utf-8")
@@ -4284,7 +4306,7 @@ def _run(results: list[bool]) -> int:
         _p = _rp_proj()
         empty_done(_p, 1, BASE + ["state"])
         write_report(_p, 1, GOOD_REPORT)
-        write_body(_p, 1, 3)
+        write_body(_p, 1, 8, long_at=(3, 7))
         _pf = _p / "报告" / "第001章_读取证明.json"
         if _pf.exists(): _pf.unlink()
         _c, _o = _run_copy(_rd, _p, e, _rp_extra(e))
@@ -4296,7 +4318,7 @@ def _run(results: list[bool]) -> int:
         _p = _rp_proj()
         empty_done(_p, 1, BASE + ["state"])
         write_report(_p, 1, GOOD_REPORT)
-        write_body(_p, 1, 3)
+        write_body(_p, 1, 8, long_at=(3, 7))
         assert _rp_seed_proof(_p)
         _c, _o = _run_copy(_rd, _p, e, _rp_extra(e))
         return "read_proof" not in _o
@@ -4310,7 +4332,7 @@ def _run(results: list[bool]) -> int:
         (_p / "记忆系统" / "_state.json").write_text(json.dumps(_st, ensure_ascii=False), encoding="utf-8")
         empty_done(_p, 1, BASE + ["state"])
         write_report(_p, 1, GOOD_REPORT)
-        write_body(_p, 1, 3)
+        write_body(_p, 1, 8, long_at=(3, 7))
         _pf = _p / "报告" / "第001章_读取证明.json"
         if _pf.exists(): _pf.unlink()
         _c, _o = _run_copy(_rd, _p, e, _rp_extra(e))
@@ -4334,6 +4356,195 @@ def _run(results: list[bool]) -> int:
         _h595[_e59e] = (_pr59e.returncode, _md59.read_text(encoding="utf-8") if _md59.is_file() else "")
     results.append(case("[四十八轮] 清单同 id 重复条目 → 双引擎产物逐字一致（引用判不连坐，原 ps1 id 集合判丢条目）", True,
                         len(set(_h595.values())) == 1 and _h595["py"][0] == 0 and "甲线" in _h595["py"][1]))
+
+    # ===== 四十九轮：人工证据存在性/规模校验 + text_digest require_when_state + read_proof init 默认 + --sweep =====
+
+    # 1) 存在性违规：报告声明人工段 第5段，正文仅 3 段 → 双引擎阻断并点名存在性校验
+    def _ev_missing(e: str) -> bool:
+        _p = _nhd / f"p_ev_miss_{e}"
+        _p.mkdir(exist_ok=True)
+        empty_done(_p, 1, BASE)
+        write_report(_p, 1,
+                     "# 审核报告\n## 人工证据包\n- 人工段注入：第5段，合计约160字\n"
+                     "- 段落位置：第3段起\n- 结构破坏\n")
+        write_body(_p, 1, 3, long_at=(3,))
+        _c, _o = run(_p, 1, engine=e)
+        return _c == 1 and "人工证据存在性校验" in _o and "第5段" in _o
+    results += check_engines("[四十九轮] 存在性：报告声明第5段但正文仅3段 → 双引擎阻断点名", True, _ev_missing)
+
+    # 2) 规模违规：报告声明人工段合计约320字，正文对应段落实际合计 < 容差下限 → 双引擎阻断
+    def _ev_scale(e: str) -> bool:
+        _p = _nhd / f"p_ev_scale_{e}"
+        _p.mkdir(exist_ok=True)
+        empty_done(_p, 1, BASE)
+        write_report(_p, 1, GOOD_REPORT)  # 合计约320字
+        write_body(_p, 1, 8)  # 全部短段 → 实际合计远低于 160
+        _c, _o = run(_p, 1, engine=e)
+        return _c == 1 and "人工证据规模校验" in _o and "320" in _o
+    results += check_engines("[四十九轮] 规模：声明合计约320字但正文段落过短 → 双引擎阻断", True, _ev_scale)
+
+    # 3) text_digest require_when_state：新架构项目（有 _state.json）缺指纹账本 → 硬红；补账本 → 放行
+    def _td_setup(e: str, with_ledger: bool) -> tuple[int, str]:
+        _p = _nhd / f"p_td_{e}_{'ledger' if with_ledger else 'nofile'}"
+        _p.mkdir(exist_ok=True)
+        run_state("py", "init", "--project", str(_p))
+        _stf = _p / "记忆系统" / "_state.json"
+        _stj = json.loads(_stf.read_text(encoding="utf-8-sig"))
+        _stj.pop("read_proof_min_chapter", None)  # 本用例测 text_digest，不测 read_proof
+        _stf.write_text(json.dumps(_stj, ensure_ascii=False, indent=2), encoding="utf-8")
+        run_state("py", "draft", "--project", str(_p), "--chapter", "1")
+        _txn = write_txn(_p, 1, chapter_delta(1, "测试"))
+        run_state("py", "commit", "--project", str(_p), "--chapter", "1", "--input", str(_txn))
+        empty_done(_p, 1, BASE + ["state"])
+        write_report(_p, 1, GOOD_REPORT)
+        write_body(_p, 1, 8, long_at=(3, 7))
+        if with_ledger:
+            import hashlib as _hl
+            _bf = _p / "正文" / "第001章_测试章.txt"
+            (_p / ".story").mkdir(exist_ok=True)
+            (_p / ".story" / "text-digests.json").write_text(
+                json.dumps({"chapters": {"001": {"file": "正文/第001章_测试章.txt",
+                                                 "sha256": _hl.sha256(_bf.read_bytes()).hexdigest()}}}),
+                encoding="utf-8")
+        return run(_p, 1, engine=e)
+    def _td_missing(e: str) -> bool:
+        _c, _o = _td_setup(e, False)
+        return _c == 1 and "缺指纹账本" in _o
+    def _td_present(e: str) -> bool:
+        _c, _o = _td_setup(e, True)
+        return _c == 0
+    results += check_engines("[四十九轮] text_digest：新架构项目缺账本 → 双引擎硬红", True, _td_missing)
+    results += check_engines("[四十九轮] text_digest：账本齐 → 双引擎放行", True, _td_present)
+
+    # 4) init 默认读取牌验：state_commit init → read_proof_min_chapter=1 → check-done 要求读取证明
+    def _init_default(e: str) -> bool:
+        _p = _nhd / f"p_init_rp_{e}"
+        _p.mkdir(exist_ok=True)
+        if run_state(e, "init", "--project", str(_p))[0] != 0:
+            return False
+        _stj = json.loads((_p / "记忆系统" / "_state.json").read_text(encoding="utf-8-sig"))
+        return _stj.get("read_proof_min_chapter") == 1
+    results += check_engines("[四十九轮] init → _state.json 默认 read_proof_min_chapter=1", True, _init_default)
+
+    def _rp_init_on(e: str) -> bool:
+        _p = _nhd / f"p_rp_init_on_{e}"
+        _p.mkdir(exist_ok=True)
+        run_state(e, "init", "--project", str(_p))
+        run_state("py", "draft", "--project", str(_p), "--chapter", "1")
+        _txn = write_txn(_p, 1, chapter_delta(1, "测试"))
+        run_state("py", "commit", "--project", str(_p), "--chapter", "1", "--input", str(_txn))
+        empty_done(_p, 1, BASE + ["state"])
+        write_report(_p, 1, GOOD_REPORT)
+        write_body(_p, 1, 8, long_at=(3, 7))
+        _c, _o = run(_p, 1, engine=e)
+        return _c == 1 and "缺读取证明文件" in _o
+    results += check_engines("[四十九轮] 新项目 init → 读取牌验默认生效（无证明即阻断）", True, _rp_init_on)
+
+    # 5) --sweep：全量通过 / 事后漂移（空档案） / 章号缺口（正文有章无闭环）
+    def _sweep_base(p: Path, chs: tuple[int, ...]) -> None:
+        for _ch in chs:
+            empty_done(p, _ch, BASE)
+            write_report(p, _ch, GOOD_REPORT)
+            write_body(p, _ch, 8, long_at=(3, 7))
+
+    def _sweep_ok(e: str) -> bool:
+        _p = _nhd / "p_sweep_ok"
+        _p.mkdir(exist_ok=True)
+        _sweep_base(_p, (1, 2, 3))
+        _c, _o = run(_p, 1, "--sweep", engine=e)
+        return _c == 0 and "sweep 通过" in _o and "3 章" in _o
+    results += check_engines("[四十九轮] sweep：3 章全有效 → 双引擎放行", True, _sweep_ok)
+
+    def _sweep_drift(e: str) -> bool:
+        _p = _nhd / "p_sweep_drift"
+        _p.mkdir(exist_ok=True)
+        _sweep_base(_p, (1, 2, 3))
+        (_p / "报告" / "第002章_章节档案.md").write_text("", encoding="utf-8")  # 事后清空档案
+        _c, _o = run(_p, 1, "--sweep", engine=e)
+        return _c == 1 and "第2章" in _o and "文件门禁" in _o
+    results += check_engines("[四十九轮] sweep：事后清空第2章档案 → 双引擎点名阻断", True, _sweep_drift)
+
+    def _sweep_gap(e: str) -> bool:
+        _p = _nhd / "p_sweep_gap"
+        _p.mkdir(exist_ok=True)
+        _sweep_base(_p, (1, 2))
+        write_body(_p, 5, 8, long_at=(3, 7))  # 正文有第5章但无 chapter.done
+        _c, _o = run(_p, 1, "--sweep", engine=e)
+        return _c == 1 and "第5章" in _o and "缺 chapter.done" in _o
+    results += check_engines("[四十九轮] sweep：正文第5章缺闭环 → 双引擎点名阻断", True, _sweep_gap)
+
+    # ===== 五十轮：证据规模语义修复（并列字数/聚合≥300/无段号总量/空正文）+ sweep 发现面修复 =====
+
+    # 1) 并列声明「各约120字，合计约240字」不再拿单条值比段落合计 → 双引擎放行
+    def _ev_each(e: str) -> bool:
+        _p = _nhd / f"p_ev_each_{e}"
+        _p.mkdir(exist_ok=True)
+        empty_done(_p, 1, BASE)
+        write_body(_p, 1, 8, long_at=(3, 7))
+        write_report(_p, 1,
+                     "# 审核报告\n## 人工证据包\n- 人工段注入：第3段、第7段，各约120字，合计约240字\n"
+                     "- 段落位置：第3段起\n- 结构破坏\n- 对话毛刺\n")
+        _c, _o = run(_p, 1, engine=e)
+        return _c == 0
+    results += check_engines("[五十轮] 并列字数声明（各约120+合计240）→ 双引擎放行（修误伤）", True, _ev_each)
+
+    # 2) 「合计≥300字」按聚合下限（非最长单段）→ 两段合计达标即放行
+    def _ev_ge300(e: str) -> bool:
+        _p = _nhd / f"p_ev_ge300_{e}"
+        _p.mkdir(exist_ok=True)
+        empty_done(_p, 1, BASE)
+        write_body(_p, 1, 8, long_at=(3, 7))
+        write_report(_p, 1,
+                     "# 审核报告\n## 人工证据包\n- 人工段注入：第3段、第7段，合计≥300字\n"
+                     "- 段落位置：第3段起\n- 结构破坏\n- 对话毛刺\n")
+        _c, _o = run(_p, 1, engine=e)
+        return _c == 0
+    results += check_engines("[五十轮] 合计≥300字聚合语义 → 双引擎放行（修最长段误伤）", True, _ev_ge300)
+
+    # 3) 无段号虚报总量超正文整体规模 → 双引擎阻断（堵逃逸口）
+    def _ev_ceiling(e: str) -> bool:
+        _p = _nhd / f"p_ev_ceil_{e}"
+        _p.mkdir(exist_ok=True)
+        empty_done(_p, 1, BASE)
+        write_body(_p, 1, 8, long_at=(3, 7))
+        write_report(_p, 1,
+                     "# 审核报告\n## 人工证据包\n- 人工段合计约8000字\n"
+                     "- 段落位置：第3段起\n- 结构破坏\n- 对话毛刺\n")
+        _c, _o = run(_p, 1, engine=e)
+        return _c == 1 and "超过正文整体规模" in _o
+    results += check_engines("[五十轮] 无段号虚报8000字超正文规模 → 双引擎阻断", True, _ev_ceiling)
+
+    # 4) 空正文 + 段号声明 → 双引擎阻断（原空正文静默放行）
+    def _ev_empty(e: str) -> bool:
+        _p = _nhd / f"p_ev_empty_{e}"
+        _p.mkdir(exist_ok=True)
+        empty_done(_p, 1, BASE)
+        (_p / "正文").mkdir()
+        (_p / "正文" / "第001章_测试章.txt").write_text("", encoding="utf-8")
+        write_report(_p, 1, GOOD_REPORT)
+        _c, _o = run(_p, 1, engine=e)
+        return _c == 1 and ("仅约 0 段" in _o or "存在性" in _o)
+    results += check_engines("[五十轮] 空正文+段号声明 → 双引擎阻断", True, _ev_empty)
+
+    # 5) sweep 仅残留标记（无 chapter.done/正文）也须发现该章 → 双引擎点名
+    def _sweep_markonly(e: str) -> bool:
+        _p = _nhd / "p_sweep_markonly"
+        _p.mkdir(exist_ok=True)
+        (_p / ".done").mkdir(exist_ok=True)
+        (_p / ".done" / "第004章_zhuque.done").write_bytes(b"")
+        _c, _o = run(_p, 1, "--sweep", engine=e)
+        return _c == 1 and "第4章" in _o
+    results += check_engines("[五十轮] sweep：仅残留第4章标记（无chapter.done/正文）→ 双引擎点名", True, _sweep_markonly)
+
+    # 6) sweep 无 .done 目录 → 双引擎照常扫正文（原 ps1「缺少 .done 目录」早退分歧）
+    def _sweep_nodone(e: str) -> bool:
+        _p = _nhd / "p_sweep_nodone"
+        _p.mkdir(exist_ok=True)
+        (_p / "正文").mkdir(exist_ok=True)
+        (_p / "正文" / "第001章_试炼.txt").write_text("第001章 标题\n\n段一。\n", encoding="utf-8")
+        _c, _o = run(_p, 1, "--sweep", engine=e)
+        return _c == 1 and "缺少 .done 目录" not in _o and "第1章" in _o
+    results += check_engines("[五十轮] sweep：无 .done 目录 → 双引擎扫正文不早退（修口径分歧）", True, _sweep_nodone)
 
     ok_n = sum(results)
     total = len(results)

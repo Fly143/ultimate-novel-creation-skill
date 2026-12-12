@@ -226,6 +226,8 @@ def default_state(book_title: str) -> dict:
         "book_title": book_title,
         "last_committed_chapter": 0,
         "imported_through_chapter": 0,
+        # P7 读取牌验：新项目默认自第 1 章启用（存量 _state.json 无此字段不受影响；检查侧按字段 opt-in）
+        "read_proof_min_chapter": 1,
         "overview": {"summary": "", "world_brief": "", "stages": [], "snapshot": ""},
         "characters": {},
         "foreshadow": {},

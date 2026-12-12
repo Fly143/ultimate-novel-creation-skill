@@ -18,6 +18,7 @@
   python scripts/check-done.py -p . -c 12 --soft-report
   python scripts/check-done.py -p . -c 12 --allow-non-empty
   python scripts/check-done.py -p . -c 12 --require-task-sheet   # 写后闭环：校验细纲任务书四段+必落拍全勾
+  python scripts/check-done.py -p . --sweep                      # 全量审计：扫描所有已闭环章（事后漂移兜底）
 
 退出码：0=必需空标记齐且默认硬校验通过；1=缺标记/非空/路径错误/硬校验失败/参数错误（与 ps1 一致，仅 0/1）。
 `--allow-non-empty`：仅限用户调试；宿主/LLM 禁止携带。
@@ -180,6 +181,7 @@ def _init_rules() -> None:
     TASK_SUFFIX = TASK_SHEET["suffix"]
     TASK_SECTIONS = list(TASK_SHEET["required_sections"])
     TASK_ITEM_MARK = TASK_SHEET["required_item_mark"]
+    _init_evidence_rules()
 
 # 章节任务书结构门禁（P0-2）——同为规则单源派生，随 _init_rules 惰性加载
 TASK_SHEET: dict = {}
@@ -257,8 +259,8 @@ def match_evidence(text: str) -> tuple[list[str], list[str], list[str]]:
     return hits, strong_hits, strong_names
 
 
-def count_body_paragraphs(text: str) -> int:
-    """按空行分段计数；无空行则按非空行。首行章节标题不计入段号口径时跳过。"""
+def split_body_paragraphs(text: str) -> list[str]:
+    """按空行分段；无空行则按非空行。首块为章节标题时不计入（与 count_body_paragraphs 同口径）。"""
     blocks: list[str] = []
     cur: list[str] = []
     for raw in text.splitlines():
@@ -272,7 +274,7 @@ def count_body_paragraphs(text: str) -> int:
     if cur:
         blocks.append("\n".join(cur))
     if not blocks:
-        return 0
+        return []
     # 约定：首块为章节标题时段号从正文块起算（标题不计）。
     # 标题判定（与 check-done.ps1 Count-BodyParagraphs 逐字同口径）：
     # 块数>1 且首块前 40 个 UTF-16 码元内含「第」或「章」→ 视为标题。
@@ -281,19 +283,20 @@ def count_body_paragraphs(text: str) -> int:
 
     if len(blocks) > 1:
         is_heading = any(x in _head40(blocks[0]) for x in ("第", "章"))
-        body_blocks = blocks[1:] if is_heading else blocks
-    else:
-        is_heading = False
-        body_blocks = blocks
-    if is_heading:
-        return len(body_blocks)
-    # 无明显标题：若全部是短行且无空行结构，按非空行
-    if len(blocks) == 1 and "\n" in blocks[0]:
+        if is_heading:
+            blocks = blocks[1:]
+    elif len(blocks) == 1 and "\n" in blocks[0]:
+        # 单块内换行且首行以「第」开头 → 视作逐行段落且首行为标题
         lines = [ln for ln in blocks[0].splitlines() if ln.strip()]
-        if len(lines) > 1:
-            # 单块内换行：视作逐行段落
-            return max(0, len(lines) - 1) if lines and lines[0][:2].startswith("第") else len(lines)
-    return len(body_blocks)
+        if len(lines) > 1 and lines[0][:2].startswith("第"):
+            return lines[1:]
+        return lines
+    return blocks
+
+
+def count_body_paragraphs(text: str) -> int:
+    """按空行分段计数（正文段落数；标题不计入段号口径）。"""
+    return len(split_body_paragraphs(text))
 
 
 def find_body(project: Path, nnn: str, chapter: int) -> Path | None:
@@ -340,28 +343,147 @@ def _try_i32(s: object) -> int | None:
 
 
 def check_body_claims(report_text: str, body: Path) -> list[str]:
-    """报告声明段号 vs 正文段落数；返回错误消息列表。"""
+    """报告声明段号 vs 正文段落数（上限口径）+ 人工证据存在性/规模校验（防按正则模板伪造报告）。"""
     claimed = []
     for m in CLAIM_PARA_RE.findall(report_text):
         n = _try_i32(m)  # 对齐 ps1 Int32.TryParse：仅 ASCII 十进制且 ≤ 2^31-1，其余安全跳过
         if n is not None:
             claimed.append(n)
-    if not claimed:
-        return []
     try:
         body_text = body.read_text(encoding="utf-8-sig", errors="replace")
     except OSError as exc:
         return [f"正文交叉校验：无法读取正文 {body}：{exc}"]
     para_n = count_body_paragraphs(body_text)
-    max_claim = max(claimed)
-    if para_n <= 0:
-        return []
-    if max_claim > para_n:
-        return [
+    errs: list[str] = []
+    max_claim = max(claimed) if claimed else 0
+    if max_claim > para_n:  # para_n == 0（空正文）同样报错：段号声明不得被空正文吞掉
+        errs.append(
             f"正文交叉校验：报告声明最大段号 第{max_claim}段，但正文仅约 {para_n} 段"
             f"（报告段号必须落在正文范围内）→ {body}"
-        ]
-    return []
+        )
+    errs.extend(_check_evidence(report_text, body_text, para_n, body))
+    return errs
+
+
+# 人工证据存在性/规模校验（规则派生：仅强证据规则参与的声明才校验）
+_STRONG_PARA_RULES: list[tuple[str, re.Pattern[str]]] = []   # 名以「段号」结尾的强规则
+_STRONG_TOTAL_RULES: list[tuple[str, re.Pattern[str]]] = []  # 名以「字数」结尾的强规则
+_PARA_NUM_RE = re.compile(r"第\s*(\d+)\s*段")
+_CLAIM_NUM_RE = re.compile(r"(约|合计|共|至少|超过|≥|>)\s*(\d+)\s*字")
+_POINT_PREFIX = ("约", "合计", "共")           # 点估计声明
+_LOWER_PREFIX = ("至少", "超过", "≥", ">")    # 下限声明
+
+
+def _init_evidence_rules() -> None:
+    global _STRONG_PARA_RULES, _STRONG_TOTAL_RULES
+    _STRONG_PARA_RULES = []
+    _STRONG_TOTAL_RULES = []
+    for _name, _pat, _strong in EVIDENCE_RULES:
+        if not _strong:
+            continue
+        _p = re.compile(_pat)
+        if _name.endswith("段号"):
+            _STRONG_PARA_RULES.append((_name, _p))
+        elif _name.endswith("字数"):
+            _STRONG_TOTAL_RULES.append((_name, _p))
+        # 名含「300」的强规则（人工段-≥300字）的声明按前缀归入下限口径提取，不再
+        # 单独走「最长单段≥300」判定——那与「合计≥300字」聚合语义冲突（多段合计
+        # 达标但单段不足会误伤），统一为：实际合计 ≥ 声明值。
+
+
+def _han_len(s: str) -> int:
+    """汉字口径字数（与 03_06 步骤4⑤ / _state.json wordcounts 主口径一致）。"""
+    return sum(1 for ch in s if "\u4e00" <= ch <= "\u9fff")
+
+
+def _extract_evidence_claims(line: str) -> tuple[list[int], list[int], list[int]]:
+    """单行提取：(段号声明, 点估计字数, 下限字数)。仅统计强证据规则命中的声明。
+
+    点估计=约/合计/共N字；下限=至少/超过/≥/>N字。同值去重、保序。
+    """
+    paras: list[int] = []
+    for _name, p in _STRONG_PARA_RULES:
+        for m in p.finditer(line):
+            # 命中处到行尾全量提取：同行「第3段、第7段」全收（懒惰匹配只吃到第3段）
+            for pm in _PARA_NUM_RE.finditer(line[m.start():]):
+                v = _try_i32(pm.group(1))
+                if v is not None and v >= 1:
+                    paras.append(v)
+    points: list[int] = []
+    lowers: list[int] = []
+    for _name, p in _STRONG_TOTAL_RULES:
+        for m in p.finditer(line):
+            for nm in _CLAIM_NUM_RE.finditer(line[m.start():]):
+                v = _try_i32(nm.group(2))
+                if v is None:
+                    continue
+                if nm.group(1) in _POINT_PREFIX:
+                    points.append(v)
+                else:
+                    lowers.append(v)
+    return (
+        list(dict.fromkeys(paras)),
+        list(dict.fromkeys(points)),
+        list(dict.fromkeys(lowers)),
+    )
+
+
+def _check_evidence(
+    report_text: str, body_text: str, para_n: int, body: Path
+) -> list[str]:
+    """存在性：声明段号须真实落在正文；规模：字数声明与正文核对（汉字口径）。
+
+    归因口径 = 同行声明段号对应段落的汉字合计（人工段必为正文子集）。
+    - 点估计（约/合计/共N字）：同行仅一条时按 50%–160% 容差；同行多条（「各约N字」
+      并列形式）逐条只核 50% 下限——逐条归属不明，拿并列单段值去比段落合计会误伤。
+    - 下限（至少/超过/≥/>N字）：实际合计 ≥ 声明值（聚合语义，非最长单段）。
+    - 同行未列段号：以正文整体规模作上限粗校（防虚报总量逃逸）。
+    """
+    errs: list[str] = []
+    para_list = split_body_paragraphs(body_text)
+    han_list = [_han_len(p) for p in para_list]
+    total_han = sum(han_list)
+    for line in report_text.splitlines():
+        paras, points, lowers = _extract_evidence_claims(line)
+        if not (paras or points or lowers):
+            continue
+        for n in sorted(set(paras)):
+            if n > para_n:
+                errs.append(
+                    f"人工证据存在性校验：报告声明人工段 第{n}段，但正文不存在（正文共 {para_n} 段）→ {body}"
+                )
+        valid = sorted({n for n in paras if 1 <= n <= para_n})
+        if valid:
+            actual = sum(han_list[n - 1] for n in valid)
+            pts = [t for t in points if t >= 50]
+            if len(pts) == 1:
+                t = pts[0]
+                if not (0.5 * t <= actual <= 1.6 * t):
+                    errs.append(
+                        f"人工证据规模校验：报告声明人工段合计约 {t} 字，"
+                        f"但对应段落实际合计 {actual} 字（汉字口径，容差 50%–160%）→ {body}"
+                    )
+            else:
+                for t in pts:  # 0 条或多条：只核 50% 下限
+                    if actual < 0.5 * t:
+                        errs.append(
+                            f"人工证据规模校验：报告声明人工段字数 {t} 字，"
+                            f"但对应段落实际合计 {actual} 字（汉字口径，不足声明的 50%）→ {body}"
+                        )
+            for t in lowers:
+                if actual < t:
+                    errs.append(
+                        f"人工证据规模校验：报告声明人工段字数 ≥{t} 字（下限），"
+                        f"但对应段落实际合计 {actual} 字（汉字口径，未达声明下限）→ {body}"
+                    )
+        elif not paras and (points or lowers):
+            for t in dict.fromkeys(list(points) + list(lowers)):
+                if t > total_han:
+                    errs.append(
+                        f"人工证据规模校验：报告声明人工段字数 {t} 字，超过正文整体规模"
+                        f"（全文约 {total_han} 字，汉字口径）→ {body}"
+                    )
+    return errs
 
 
 def check_report(
@@ -541,8 +663,14 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
         if name == "text_digest":
             digest_path = project / str(chk.get("digest_file", ".story/text-digests.json"))
             if not digest_path.is_file():
-                # 无指纹文件 → 跳过（从未跑 digest 的项目/最小用例不强制；核心场景=文件存在但内容不匹配仍严格报错，同 P5 RequireStateFile 逻辑）
-                continue
+                # 新架构项目（存在 _state.json）+ require_when_state → 缺账本即硬红：
+                # 防「从未跑 digest」导致指纹层整体失效（核心场景=文件存在但内容不匹配仍严格报错，同 P5 RequireStateFile 逻辑）
+                if chk.get("require_when_state") and (project / "记忆系统" / "_state.json").is_file():
+                    errs.append(
+                        f"内容门禁 text_digest：新架构项目（存在 _state.json）缺指纹账本 {digest_path}"
+                        f"（防改稿未刷指纹失去防线）→ 先跑 text_guard digest --chapter N 生成账本{suffix}"
+                    )
+                continue  # 旧架构项目无 state 文件：维持跳过
             try:
                 data = json.loads(digest_path.read_text(encoding="utf-8-sig"))
             except (OSError, json.JSONDecodeError) as exc:
@@ -696,10 +824,114 @@ def check_task_sheet(
     return "ok", []
 
 
+def _classify_marks(
+    done_dir: Path, nnn: str, chapter: int, required: list[str]
+) -> tuple[list[str], list[str], list[str]]:
+    """返回 (present, nonempty, missing)——single 模式与 sweep 共用。"""
+    present: list[str] = []
+    nonempty: list[str] = []
+    missing: list[str] = []
+    for mark in required:
+        state, _w = classify_first(done_dir, nnn, chapter, f"_{mark}.done")
+        if state == "present":
+            present.append(mark)
+        elif state == "nonempty":
+            nonempty.append(mark)
+        else:
+            missing.append(mark)
+    return present, nonempty, missing
+
+
+def _chapter_gate_errors(project: Path, chapter: int) -> list[str]:
+    """单章全量门禁错误（sweep 口径）：标记 + chapter.done + 报告 + 状态单 + 阶段/文件/内容门禁。"""
+    errs: list[str] = []
+    nnn = f"{chapter:03d}"
+    done_dir = project / ".done"
+    required = required_marks(chapter)
+    state_rel = STATE_MARK.get("state_file", "记忆系统/_state.json")
+    state_file = project / state_rel
+    state_on = bool(STATE_MARK.get("auto_when_state_file", True)) and state_file.is_file()
+    if state_on:
+        required = required + [str(STATE_MARK.get("name", "state"))]
+    present, nonempty, missing = _classify_marks(done_dir, nnn, chapter, required)
+    if missing:
+        errs.append(f"缺 {len(missing)} 项必需 .done：{'、'.join(missing)}")
+    if nonempty:
+        errs.append(f"{len(nonempty)} 项标记非空（标准=size0）：{'、'.join(nonempty)}")
+    cstate, _ = classify_first(done_dir, nnn, chapter, "_chapter.done")
+    if cstate == "missing":
+        errs.append("缺 chapter.done")
+    elif cstate == "nonempty":
+        errs.append("chapter.done 非空（标准=size0）")
+    report_status, report_msgs, _ = check_report(project, nnn, chapter, "zhuque" in present)
+    errs.extend(report_msgs)
+    if state_on and STATE_MARK.get("require_last_committed", True):
+        try:
+            with state_file.open(encoding="utf-8-sig") as fh:
+                _st = json.load(fh)
+            _last = _st.get("last_committed_chapter") if isinstance(_st, dict) else None
+            if not (isinstance(_last, int) and not isinstance(_last, bool)
+                    and -(2 ** 63) <= _last < 2 ** 63):
+                errs.append("last_committed_chapter 不是整数")
+            elif _last < chapter:
+                errs.append(f"状态单落后：last_committed_chapter={_last} < 第{chapter}章")
+        except (OSError, json.JSONDecodeError):
+            errs.append(f"无法读取 {state_file}")
+    errs.extend(check_phase_compress(project, chapter))
+    errs.extend(check_file_gates(project, chapter))
+    errs.extend(check_content_checks(project, chapter))
+    return errs
+
+
+def _scan_chapters(project: Path) -> list[int]:
+    """扫描范围 = .done 章号 ∪ 正文章号（零填充/不填充双形名同收）。"""
+    chs: set[int] = set()
+    done_dir = project / ".done"
+    if done_dir.is_dir():
+        for f in done_dir.iterdir():
+            # 任一 第N章_*.done 标记都算该章在场（不止 chapter.done）——只认 chapter.done
+            # 会让「删 chapter.done+正文、留其余标记」的漂移章从 sweep 视野消失
+            m = re.fullmatch(r"第(\d+)章_.*\.done", f.name)
+            if m:
+                v = _try_i32(m.group(1))
+                if v is not None and v >= 1:
+                    chs.add(v)
+    body_dir = project / "正文"
+    if body_dir.is_dir():
+        for f in body_dir.iterdir():
+            m = re.match(r"第(\d+)章", f.name)
+            if m:
+                v = _try_i32(m.group(1))
+                if v is not None and v >= 1:
+                    chs.add(v)
+    return sorted(chs)
+
+
+def sweep_project(project: Path) -> int:
+    """--sweep：全量审计所有已闭环章（事后漂移兜底：改稿/删档案/删摘要不再逃逸核验）。"""
+    chs = _scan_chapters(project)
+    if not chs:
+        print(f"【check-done --sweep】项目={project} 无可扫描章节（.done 与 正文 均无章号）")
+        return 0
+    print(f"【check-done --sweep】项目={project} 扫描 {len(chs)} 章（.done ∪ 正文）")
+    all_errs: list[str] = []
+    for ch in chs:
+        errs = _chapter_gate_errors(project, ch)
+        if errs:
+            all_errs.append(f"第{ch}章：" + "；".join(errs))
+    if all_errs:
+        print(f"❌ sweep 发现 {len(all_errs)} 章异常（上限显示 50 条）：")
+        for e in all_errs[:50]:
+            print(f"  {e}")
+        return 1
+    print(f"✅ sweep 通过：{len(chs)} 章全部有效（标记/报告/状态单/阶段/文件/内容门禁）")
+    return 0
+
+
 def main() -> int:
     parser = _ArgParser(description="核验第 N 章写后流水线 .done 空标记")
     parser.add_argument("-p", "--project", required=True, help="项目（书名）目录")
-    parser.add_argument("-c", "--chapter", required=True, type=_i64, help="章节号，如 12")
+    parser.add_argument("-c", "--chapter", type=_i64, default=None, help="章节号，如 12（--sweep 时可省略）")
     parser.add_argument(
         "--no-chapter-done",
         action="store_true",
@@ -730,6 +962,11 @@ def main() -> int:
         action="store_true",
         help="写后闭环：校验细纲章节任务书四段齐全且必落拍全勾（缺则 exit1）",
     )
+    parser.add_argument(
+        "--sweep",
+        action="store_true",
+        help="全量审计：扫描所有已闭环章的标记/报告/状态单/阶段/文件/内容门禁（事后漂移兜底，不需要 --chapter）",
+    )
     args = parser.parse_args()
 
     # 兼容：--strict-report 与默认硬校验一致；--include-chapter-done 与默认一致
@@ -737,7 +974,10 @@ def main() -> int:
     require_chapter = not args.no_chapter_done
 
     chapter = args.chapter
-    if chapter < 1:
+    if not args.sweep and chapter is None:
+        print("❌ 参数错误：缺章节号（-c/--chapter；--sweep 模式可省略）")
+        return 1
+    if chapter is not None and chapter < 1:
         print(f"❌ 章节号无效：{chapter}（应为 ≥1 的整数）")
         return 1
 
@@ -747,6 +987,10 @@ def main() -> int:
     if not project.is_dir():
         print(f"❌ 项目目录不存在：{project}")
         return 1
+
+    if args.sweep:
+        _init_rules()  # sweep 也走规则单源（阶段/文件/内容门禁同口径）
+        return sweep_project(project)
 
     done_dir = project / ".done"
     if not done_dir.is_dir():

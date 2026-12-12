@@ -159,14 +159,15 @@
     ]
   },
   "content_checks": {
-    "_comment": "内容级门禁（P4-P5）：每章校验内容一致性，区别于 file_gates 的存在性校验。text_digest=正文 sha256 与 .story/text-digests.json 记录比对（防改稿未刷指纹）；state_consistency=调用 state_commit check 校验派生件与 _state.json 逐字一致（防手改派生件）；read_proof=P7 读取牌验（opt-in：仅 _state.json 声明 read_proof_min_chapter 且章号≥其值时生效；校验 报告/第{NNN}章_读取证明.json 的输入路径+指纹+原文子句交叉命中）。",
+    "_comment": "内容级门禁（P4-P5）：每章校验内容一致性，区别于 file_gates 的存在性校验。text_digest=正文 sha256 与 .story/text-digests.json 记录比对（防改稿未刷指纹）；require_when_state=true 时新架构项目（存在 _state.json）缺账本即硬红（旧架构项目无 state 文件维持 skip）；state_consistency=调用 state_commit check 校验派生件与 _state.json 逐字一致（防手改派生件）；read_proof=P7 读取牌验（opt-in：仅 _state.json 声明 read_proof_min_chapter 且章号≥其值时生效；新项目由 state_commit init 默认写入 1；校验 报告/第{NNN}章_读取证明.json 的输入路径+指纹+原文子句交叉命中）。",
     "checks": [
       {
         "name": "text_digest",
         "enabled": true,
         "every_n": 1,
         "digest_file": ".story/text-digests.json",
-        "desc": "正文指纹一致性（03_26 五·文本指纹；防 4.1e/修复轮改稿后未重跑 digest）"
+        "require_when_state": true,
+        "desc": "正文指纹一致性（03_26 五·文本指纹；防 4.1e/修复轮改稿后未重跑 digest；新架构项目缺账本即红）"
       },
       {
         "name": "state_consistency",

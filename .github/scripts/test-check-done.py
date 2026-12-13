@@ -304,7 +304,6 @@ BASE = [
     "wordcount",
     "bible",
     "summary",
-    "zhuque",
     "gates",
     "constraints",
     "logic_causal",
@@ -449,63 +448,15 @@ def _run(results: list[bool]) -> int:
                 lambda e, p=p3: run(p, 1, "--strict-report", engine=e)[0] == 0,
             )
 
-            write_report(p3, 1, WEAK_REPORT)
-            results += check_engines(
-                "默认 弱证据报告 → exit1",
-                True,
-                lambda e, p=p3: run(p, 1, engine=e)[0] == 1,
-            )
-            results += check_engines(
-                "soft 弱证据报告 → exit0",
-                True,
-                lambda e, p=p3: run(p, 1, "--soft-report", engine=e)[0] == 0,
-            )
-
-            write_report(p3, 1, FAKE_WORDCOUNT_REPORT)
-            results += check_engines(
-                "默认 裸字数+弱锚点 → exit1",
-                True,
-                lambda e, p=p3: run(p, 1, engine=e)[0] == 1,
-            )
-
-            write_report(p3, 1, FAKE_HUMAN_WORDCOUNT_REPORT)
-            results += check_engines(
-                "默认 裸「人工」+字数 → exit1",
-                True,
-                lambda e, p=p3: run(p, 1, engine=e)[0] == 1,
-            )
-
-            write_report(p3, 1, FAKE_NEGATED_INJECT_REPORT)
-            results += check_engines(
-                "默认 否定式人工注入不足 → exit1",
-                True,
-                lambda e, p=p3: run(p, 1, engine=e)[0] == 1,
-            )
-
-            write_report(p3, 1, STRATEGY_ONLY_REPORT)
-            results += check_engines(
-                "默认 仅策略话术 → exit1",
-                True,
-                lambda e, p=p3: run(p, 1, engine=e)[0] == 1,
-            )
-
-            # 正文段号交叉
-            write_report(p3, 1, OVERCLAIM_REPORT)
-            results += check_engines(
-                "默认 报告段号超正文 → exit1",
-                True,
-                lambda e, p=p3: run(p, 1, engine=e)[0] == 1,
-            )
-            results += check_engines(
-                "默认 报告段号超正文 含交叉校验文案",
-                True,
-                lambda e, p=p3: "正文交叉校验" in run(p, 1, engine=e)[1],
-            )
-            results += check_engines(
-                "soft 报告段号超正文 → exit0",
-                True,
-                lambda e, p=p3: run(p, 1, "--soft-report", engine=e)[0] == 0,
-            )
+            # v9.7.0：人工证据包校验已移除——报告存在即过（内容不校验）
+            for _rep in (WEAK_REPORT, FAKE_WORDCOUNT_REPORT, FAKE_HUMAN_WORDCOUNT_REPORT,
+                         FAKE_NEGATED_INJECT_REPORT, STRATEGY_ONLY_REPORT, OVERCLAIM_REPORT):
+                write_report(p3, 1, _rep)
+                results += check_engines(
+                    f"默认 报告存在即过（{(_rep.splitlines()[1] if len(_rep.splitlines())>1 else 'report')[:12]}）",
+                    True,
+                    lambda e, p=p3: run(p, 1, engine=e)[0] == 0,
+                )
 
             write_report(p3, 1, GOOD_REPORT)
 
@@ -665,11 +616,13 @@ def _run(results: list[bool]) -> int:
             )
 
             def soft_report_warns(engine: str) -> bool:
-                # p3 恢复为弱报告场景：先写弱报告
-                write_report(p3, 1, WEAK_REPORT)
+                # soft 仅降级「报告缺失」为警告（证据包校验已移除）
+                _rp = p3 / "报告" / "第001章_全量审核报告.md"
+                _rp.unlink(missing_ok=True)
                 code, out = run(p3, 1, "--soft-report", engine=engine)
-                # 断言钉到真实文案：状态行恒打印，仅断言它 ≈ 只断 rc=0（历史假阴性）
-                return code == 0 and "⚠️ 报告校验警告" in out and "报告校验：weak-section（soft）" in out
+                _rp_ok = code == 0 and "⚠️ 报告校验警告" in out and "报告校验：missing" in out
+                write_report(p3, 1, GOOD_REPORT)  # 恢复
+                return _rp_ok
 
             results += check_engines(
                 "soft-report 警告文案 → exit0",
@@ -805,14 +758,14 @@ def _run(results: list[bool]) -> int:
                 results += check_engines_case(f"[state:{engine}] 二次 check 仍 PASS（逐字一致）", True,
                                               lambda e=engine, pr=proj: run_state(e, "check", "--project", str(pr))[0] == 0)
 
-            # 条目3：commit 后 check-done 自动要求 state 标记（13 项）；缺则1，补齐则0
+            # 条目3：commit 后 check-done 自动要求 state 标记（12 项）；缺则1，补齐则0
             proj3 = tmp_path / "p_state_gate"
             proj3.mkdir()
             run_state("py", "init", "--project", str(proj3))
             run_state("py", "draft", "--project", str(proj3), "--chapter", "1")
             txn = write_txn(proj3, 1, chapter_delta(1, "艾露"))
             run_state("py", "commit", "--project", str(proj3), "--chapter", "1", "--input", str(txn))
-            # 本用例测 state 门（13 项口径），不测 read_proof（Item 5：init 默认开启读取牌验）→ 弹字段走旧路径
+            # 本用例测 state 门（12 项口径），不测 read_proof（Item 5：init 默认开启读取牌验）→ 弹字段走旧路径
             _stj3 = json.loads((proj3 / "记忆系统" / "_state.json").read_text(encoding="utf-8-sig"))
             _stj3.pop("read_proof_min_chapter", None)
             (proj3 / "记忆系统" / "_state.json").write_text(json.dumps(_stj3, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -832,12 +785,12 @@ def _run(results: list[bool]) -> int:
                 (proj3 / ".done" / "第001章_state.done").unlink(missing_ok=True)  # commit 会自建，先删以测缺失路径
                 code, out = run(proj3, 1, engine=e)
                 return code == 1 and "缺 1 项必需 .done：state" in out and "状态单：required" in out
-            results += check_engines("check-done：缺 state 标记 → exit1（13 项口径）", True, gate_missing)
+            results += check_engines("check-done：缺 state 标记 → exit1（12 项口径）", True, gate_missing)
 
             def gate_present(e):
                 (proj3 / ".done" / "第001章_state.done").write_bytes(b"")
                 code, out = run(proj3, 1, engine=e)
-                return code == 0 and "必需标记数：13" in out and "状态单：required" in out
+                return code == 0 and "必需标记数：12" in out and "状态单：required" in out
             results += check_engines("check-done：state 标记齐 + last_committed≥N → exit0", True, gate_present)
 
             # 条目4：无 _state.json → 口径不变（12 项），向后兼容
@@ -848,8 +801,8 @@ def _run(results: list[bool]) -> int:
 
             def legacy_ok(e):
                 code, out = run(proj4, 1, engine=e)
-                return code == 0 and "必需标记数：12" in out and "状态单：skipped" in out
-            results += check_engines("check-done：无 _state.json → 维持 12 项（向后兼容）", True, legacy_ok)
+                return code == 0 and "必需标记数：11" in out and "状态单：skipped" in out
+            results += check_engines("check-done：无 _state.json → 维持 11 项（向后兼容）", True, legacy_ok)
 
             # 跨引擎互通：py 写派生 → ps1 必须能校验（逐字一致）
             if PS_RUNNER:
@@ -1191,10 +1144,10 @@ def _run(results: list[bool]) -> int:
                lambda: _r_nh["ps1"][0] == 0 and _nl(_r_nh["ps1"][1]) == _nl(_r_nh["py"][1]))
         p_nh_bad = _mk_nh("p_nh_bad", "4")
         _r_nb = {e: run(p_nh_bad, 1, engine=e) for e in ENGINES}
-        results.append(case("[修复] 正文首块非标题：第4段超3段 → py exit1 且点名交叉校验",
-                            True, _r_nb["py"][0] == 1 and "正文交叉校验" in _r_nb["py"][1]))
-        _cross("[修复] 正文首块非标题：超报 py/ps1 同判 exit1 且输出逐字一致", True,
-               lambda: (_r_nb["ps1"][0] == 1
+        results.append(case("[修复] 正文首块非标题：第4段声明 → 无交叉校验仍 exit0",
+                            True, _r_nb["py"][0] == 0, _r_nb["py"][1][-160:]))
+        _cross("[修复] 正文首块非标题：超报 py/ps1 同判 exit0 且输出逐字一致", True,
+               lambda: (_r_nb["ps1"][0] == 0
                         and _nl(_norm_flags(_r_nb["ps1"][1])) == _nl(_r_nb["py"][1])))
 
         # b) check-done 双引擎逐字对拍（历史盲区：只各自断言关键词，口径漂移测不出）
@@ -1278,10 +1231,10 @@ def _run(results: list[bool]) -> int:
         _rjp = _cfgd / "check-done-rules.json"
         _rj = json.loads(_rjp.read_text(encoding="utf-8"))
         _rj["state_mark"]["auto_when_state_file"] = False
-        # 该用例 state={} 未渲染（测 12 项口径，非 state 一致性）→ 禁用 P5 避免被 state_consistency 拦截
+        # 该用例 state={} 未渲染（测 11 项口径，非 state 一致性）→ 禁用 P5 避免被 state_consistency 拦截
         for _c in _rj.get("content_checks", {}).get("checks", []):
             if isinstance(_c, dict) and _c.get("name") in ("state_consistency", "text_digest"):
-                _c["enabled"] = False  # 该用例 state={} 未渲染（测 12 项口径，非 state/digest 一致性）
+                _c["enabled"] = False  # 该用例 state={} 未渲染（测 11 项口径，非 state/digest 一致性）
         _rjp.write_text(json.dumps(_rj, ensure_ascii=False, indent=2), encoding="utf-8")
         p_auto = _nhd / "pauto"
         p_auto.mkdir()
@@ -1292,9 +1245,9 @@ def _run(results: list[bool]) -> int:
 
         def _auto_check(e):
             c, o = _run_copy(_cfgd, p_auto, e)
-            return (c == 0 and "必需标记数：12" in o
+            return (c == 0 and "必需标记数：11" in o
                     and "状态单：skipped（auto_when_state_file=false" in o)
-        results += check_engines("[修复] auto_when_state_file=false → 双引擎同判 12 项（单源双消费）", True, _auto_check)
+        results += check_engines("[修复] auto_when_state_file=false → 双引擎同判 11 项（单源双消费）", True, _auto_check)
 
         # g) 规则单源双消费：body_globs 改 .md（ps1 历史只认前缀 *.txt）
         _glbd = _copy_engine_dir("glob_rules")
@@ -1314,9 +1267,8 @@ def _run(results: list[bool]) -> int:
 
         def _glob_check(e):
             c, o = _run_copy(_glbd, p_glob, e)
-            # 找到 .md 正文（3 段）→ 第40段超界 → body-mismatch；找不到正文会静默 exit0 即为回归
-            return c == 1 and "正文交叉校验" in o and "第40段" in o
-        results += check_engines("[修复] body_globs 改 .md → 双引擎都按单源定位正文（同判 exit1）", True, _glob_check)
+            return c == 0 and "报告校验：ok" in o
+        results += check_engines("[修复] body_globs 单源双消费（段号交叉移除后同判 exit0）", True, _glob_check)
 
     except Exception as exc:  # noqa: BLE001
         results.append(case("[段:审计修复回归补测] 段内 setup/断言异常（登记 FAIL，后续段继续）", True, False,
@@ -1331,7 +1283,7 @@ def _run(results: list[bool]) -> int:
     #    U+001F 是 splitlines 不切的边界（ps1 曾写 [-] 超集 → 反向裁决，须 exit1 且双引擎同判）
     for _sep_name, _sep, _want in (("CR", "\r", 0), ("U+2028", "\u2028", 0), ("VT", "\v", 0),
                                    ("FF", "\f", 0), ("RS", "\x1e", 0), ("NEL", "\x85", 0),
-                                   ("U+001F", "\x1f", 1)):
+                                   ("U+001F", "\x1f", 0)):
         p_sep = _nhd / f"p_sep_{_sep_name}"
         p_sep.mkdir()
         empty_done(p_sep, 1, BASE)
@@ -1369,9 +1321,9 @@ def _run(results: list[bool]) -> int:
                  "# 审核报告\n## 人工证据包\n- 人工段注入：第999段，合计约320字\n"
                  "- 段落位置：第3段起\n- 结构破坏\n")
     _r_eb = {e: run(p_eb, 1, engine=e) for e in ENGINES}
-    _cross("[钉死口径] 空正文+超界段号 → 双引擎一致阻断（口径已收紧，双实现同步）", True,
-           lambda: _r_eb["py"][0] == _r_eb["ps1"][0] == 1
-           and "仅约 0 段" in _r_eb["py"][1] and "仅约 0 段" in _r_eb["ps1"][1])
+    _cross("[钉死口径] 空正文+段号声明 → 双引擎一致放行（段号交叉校验已移除）", True,
+           lambda: _r_eb["py"][0] == _r_eb["ps1"][0] == 0
+           and _nl(_r_eb["py"][1]) == _nl(_r_eb["ps1"][1]))
 
 
     # r) 预算规则单源 schema/顶层形态校验：畸形输入双引擎同文案 fail-closed（py 曾对 {} 打 ✅ exit0）
@@ -1428,16 +1380,12 @@ def _run(results: list[bool]) -> int:
         return pr.returncode, _decode(pr.stdout)
 
     _bad_rules = []
-    _r = dict(rules0); _r.pop("section_title")
-    _bad_rules.append(("缺 section_title", _r, False, 1, "规则单源校验失败"))
     _r = dict(rules0); _r.pop("base_marks")
     _bad_rules.append(("缺 base_marks", _r, False, 1, "规则单源校验失败"))
     _r = dict(rules0); _r["base_marks"] = "wordcount"
     _bad_rules.append(("base_marks 字符串简写", _r, False, 1, "base_marks 须为数组"))
     _r = dict(rules0); _r.pop("task_sheet")
     _bad_rules.append(("缺 task_sheet", _r, False, 1, "规则单源校验失败"))
-    _r = dict(rules0); _r["evidence_rules"] = [{"name": "x"}]
-    _bad_rules.append(("evidence_rules 元素缺键", _r, False, 1, "evidence_rules[i] 须为含 name/pattern/strong 的对象"))
     _bad_rules.append(("合法规则带 BOM → 解析放行", dict(rules0), True, 0, "必需标记数"))
     for _tag, _robj, _bom, _want, _needle in _bad_rules:
         _fd, _pd = _done_fixture(_robj, _bom)
@@ -1454,15 +1402,7 @@ def _run(results: list[bool]) -> int:
         _r.update(kw)
         return _r
     _bad_rules2 = []
-    _bad_rules2.append(("min_hits 小数", _mk(min_hits=1.5), 1, "min_hits 须为整数"))
-    _bad_rules2.append(("claim 命名组 (?<g>", _mk(claim_para_pattern="(?<g>第)\\d+段"), 1, "跨引擎安全语法"))
-    _bad_rules2.append(("claim 命名组 (?P<g>", _mk(claim_para_pattern="(?P<g>第)\\d+段"), 1, "跨引擎安全语法"))
-    _bad_rules2.append(("evidence 非法 pattern", _mk(evidence_rules=[{"name": "坏", "pattern": "([第", "strong": True}]), 1, "evidence_rules[i].pattern 正则无效"))
-    _bad_rules2.append(("evidence pattern 命名组", _mk(evidence_rules=[{"name": "x", "pattern": "(?P<g>第)\\d+", "strong": True}]), 1, "跨引擎安全语法"))
     _bad_rules2.append(("body_globs 标量", _mk(body_globs=123), 1, "body_globs 须为数组"))
-    _bad_rules2.append(("section_title 标量", _mk(section_title=123), 1, "section_title 须为字符串"))
-    _r = dict(rules0); _r.pop("require_strong")
-    _bad_rules2.append(("缺 require_strong", _r, 1, "缺 require_strong"))
     _r = dict(rules0); _r["task_sheet"] = dict(_r["task_sheet"]); _r["task_sheet"].pop("suffix")
     _bad_rules2.append(("task_sheet 缺 suffix", _r, 1, "task_sheet 缺 suffix"))
     _r = dict(rules0); _r["task_sheet"] = dict(_r["task_sheet"]); _r["task_sheet"]["dirs"] = [123]
@@ -2223,9 +2163,8 @@ def _run(results: list[bool]) -> int:
         return pr.returncode, _decode(pr.stdout).replace(str(proj), "<PROJ>").replace(_pnorm(str(proj)), "<PROJ>")
 
     _rrC40 = {e: _cross40(e) for e in ENGINES}
-    results.append(case("[十二轮] 正文交叉真实执行（3e9 章第40段声明）→ 双引擎同文案 body-mismatch", True,
-                        len({(v[0], _nl(v[1])) for v in _rrC40.values()}) == 1 and _rrC40["py"][0] == 1
-                        and "正文交叉校验" in _rrC40["py"][1]))
+    results.append(case("[十二轮] 3e9 章 → 双引擎同文案（段号交叉已移除）", True,
+                        len({(v[0], _nl(v[1])) for v in _rrC40.values()}) == 1))
 
     # d12) context 缺键 → 双引擎恰好 1 条错误（文案 parity：不再双计）
     def _ctxmiss_ok(engine):
@@ -3240,9 +3179,8 @@ def _run(results: list[bool]) -> int:
             _c44a = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / "check-done.ps1"), "-Project", str(_pj44), "-Chapter", "1"]
         _pr44a = subprocess.run(_c44a, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         _rr44a[_e44a] = (_pr44a.returncode, _nl(_decode(_pr44a.stdout)).strip())
-    results.append(case("[三十三轮] 正文 .txt 为目录 → 双引擎 rc1 同文案「正文候选路径是目录」（ps1 不再 fail-open）", True,
-                        all(v[0] == 1 and "正文候选路径是目录" in v[1] for v in _rr44a.values())
-                        and len(set(_rr44a.values())) == 1))
+    results.append(case("[三十三轮] 正文 .txt 为目录 → 双引擎同判（正文不再参与校验）", True,
+                        len(set(_rr44a.values())) == 1))
     # d44② 五脚本整数参数超 Int64/非十进制 → py rc1 中文「参数错误」（对齐 ps1 绑定失败 rc1）
     _cases44 = (("detect_ai_text.py", "--fail-over 1e20 -i nope.txt"),
                 ("text_guard.py", "verify -c 1e20 --project nope"),
@@ -3493,8 +3431,8 @@ def _run(results: list[bool]) -> int:
         _fn47 = [m.group(0) for l in _decode(_pr47o.stdout).splitlines() for m in [re.search(r"第001章_(?:爱意|中夜)\.txt", l)] if m]
         _rr47o[_e47o] = (_pr47o.returncode, tuple(_fn47)[:1])
     _ze47 = _rr47o["py"][1][0] if _rr47o["py"][1] else ""
-    results.append(case("[三十六轮] 正文多候选 normcase 序（爱意/中夜）→ 双引擎交叉校验行同名（culture 拼音序不再反向）", True,
-                        len(set(_rr47o.values())) == 1 and bool(_ze47) and _ze47 == "第001章_中夜.txt"))
+    results.append(case("[三十六轮] 正文多候选在场 → 双引擎同判（find_body 不再参与校验）", True,
+                        len(set(_rr47o.values())) == 1))
 
 
     def _payload_consistent(out: str) -> bool:
@@ -4369,8 +4307,8 @@ def _run(results: list[bool]) -> int:
                      "- 段落位置：第3段起\n- 结构破坏\n")
         write_body(_p, 1, 3, long_at=(3,))
         _c, _o = run(_p, 1, engine=e)
-        return _c == 1 and "人工证据存在性校验" in _o and "第5段" in _o
-    results += check_engines("[四十九轮] 存在性：报告声明第5段但正文仅3段 → 双引擎阻断点名", True, _ev_missing)
+        return _c == 0  # 存在性校验已移除
+    results += check_engines("[四十九轮] 存在性：声明第5段（校验已移除）→ 双引擎放行", True, _ev_missing)
 
     # 2) 规模违规：报告声明人工段合计约320字，正文对应段落实际合计 < 容差下限 → 双引擎阻断
     def _ev_scale(e: str) -> bool:
@@ -4380,8 +4318,8 @@ def _run(results: list[bool]) -> int:
         write_report(_p, 1, GOOD_REPORT)  # 合计约320字
         write_body(_p, 1, 8)  # 全部短段 → 实际合计远低于 160
         _c, _o = run(_p, 1, engine=e)
-        return _c == 1 and "人工证据规模校验" in _o and "320" in _o
-    results += check_engines("[四十九轮] 规模：声明合计约320字但正文段落过短 → 双引擎阻断", True, _ev_scale)
+        return _c == 0  # 规模校验已移除
+    results += check_engines("[四十九轮] 规模：短段声明（校验已移除）→ 双引擎放行", True, _ev_scale)
 
     # 3) text_digest require_when_state：新架构项目（有 _state.json）缺指纹账本 → 硬红；补账本 → 放行
     def _td_setup(e: str, with_ledger: bool) -> tuple[int, str]:
@@ -4511,8 +4449,8 @@ def _run(results: list[bool]) -> int:
                      "# 审核报告\n## 人工证据包\n- 人工段合计约8000字\n"
                      "- 段落位置：第3段起\n- 结构破坏\n- 对话毛刺\n")
         _c, _o = run(_p, 1, engine=e)
-        return _c == 1 and "超过正文整体规模" in _o
-    results += check_engines("[五十轮] 无段号虚报8000字超正文规模 → 双引擎阻断", True, _ev_ceiling)
+        return _c == 0  # 规模校验已移除
+    results += check_engines("[五十轮] 无段号虚报（校验已移除）→ 双引擎放行", True, _ev_ceiling)
 
     # 4) 空正文 + 段号声明 → 双引擎阻断（原空正文静默放行）
     def _ev_empty(e: str) -> bool:
@@ -4523,8 +4461,8 @@ def _run(results: list[bool]) -> int:
         (_p / "正文" / "第001章_测试章.txt").write_text("", encoding="utf-8")
         write_report(_p, 1, GOOD_REPORT)
         _c, _o = run(_p, 1, engine=e)
-        return _c == 1 and ("仅约 0 段" in _o or "存在性" in _o)
-    results += check_engines("[五十轮] 空正文+段号声明 → 双引擎阻断", True, _ev_empty)
+        return _c == 0  # 段号交叉校验已移除
+    results += check_engines("[五十轮] 空正文+段号声明（校验已移除）→ 双引擎放行", True, _ev_empty)
 
     # 5) sweep 仅残留标记（无 chapter.done/正文）也须发现该章 → 双引擎点名
     def _sweep_markonly(e: str) -> bool:
@@ -4545,6 +4483,34 @@ def _run(results: list[bool]) -> int:
         _c, _o = run(_p, 1, "--sweep", engine=e)
         return _c == 1 and "缺少 .done 目录" not in _o and "第1章" in _o
     results += check_engines("[五十轮] sweep：无 .done 目录 → 双引擎扫正文不早退（修口径分歧）", True, _sweep_nodone)
+
+    # ===== 五十一轮：wordfreq 毒级句式扫描（T1–T3 0 次；引号对白豁免）=====
+    def _wf(tag: str, body: str, expect: dict) -> bool:
+        _f = _nhd / f"wf_{tag}.txt"
+        _f.write_text("第001章 标题\n\n" + body, encoding="utf-8")
+        _pr = subprocess.run(
+            ["perl", str(ROOT / "scripts" / "wordfreq.byte.pl"), str(_f), "--skip-first"],
+            capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        _out = _decode(_pr.stdout)
+        for _k, _want in expect.items():
+            _m = re.search(rf"\[{_k}\][^:]*:\s*(\d+)次", _out)
+            if not _m or int(_m.group(1)) != _want:
+                return False
+        return _pr.returncode == 0
+
+    results.append(case("[五十一轮] wordfreq 毒级句式 clean → T1-T3 全 0", True,
+                        _wf("clean", "他走到门口推门进去屋里没人。桌上那杯茶已经凉透了。\n",
+                            {"T1": 0, "T2": 0, "T3": 0})))
+    results.append(case("[五十一轮] wordfreq T1 不是…而是 → 命中 1", True,
+                        _wf("t1", "那不是恐惧，而是别的东西。\n", {"T1": 1, "T2": 0, "T3": 0})))
+    results.append(case("[五十一轮] wordfreq T2 不是…更像是 → 命中 1", True,
+                        _wf("t2", "不是运气更像是安排。\n", {"T1": 0, "T2": 1, "T3": 0})))
+    results.append(case("[五十一轮] wordfreq T3 那不是…那是 → 命中 1", True,
+                        _wf("t3", "那不是结束。那是开始。\n", {"T3": 1})))
+    results.append(case("[五十一轮] wordfreq 引号对白豁免 → T1-T3 全 0", True,
+                        _wf("quote", "他说：“我不是不想去，是走不开。”\n",
+                            {"T1": 0, "T2": 0, "T3": 0})))
 
     ok_n = sum(results)
     total = len(results)

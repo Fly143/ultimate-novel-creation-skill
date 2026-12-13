@@ -129,8 +129,165 @@ while ($t =~ /$CHAR/g) {
 }
 my $stackPer10k = sprintf("%.2f", 10000.0 * $stack / $total);
 
+# ---- 毒级句式扫描（T1–T6；T1–T3 限额 0，T4–T6 限额 ≤1）----
+# 口径与 references/高级写作技巧-整合版.md 铁律五 + 朱雀对策 Gate B 一致：
+#   T1 不是A（而）是B（否定铺垫翻转）  T2 不是A更像是/倒像/像是B  T3 那不是X。那是Y
+#   T4 与其说A不如说B  T5 ，带着…  T6 他/她知道…
+# 引号 “ ” 内对白豁免（角色口语自然否定，不计入；报告侧可标 [需复核]）。
+my $BUSHI  = "\xE4\xB8\x8D\xE6\x98\xAF";             # 不是
+my $ERSHI  = "\xE8\x80\x8C\xE6\x98\xAF";             # 而是
+my $SHI    = "\xE6\x98\xAF";                          # 是
+my $GENG   = "\xE6\x9B\xB4\xE5\x83\x8F\xE6\x98\xAF"; # 更像是
+my $DAOX   = "\xE5\x80\x92\xE5\x83\x8F";             # 倒像
+my $XIANGS = "\xE5\x83\x8F\xE6\x98\xAF";             # 像是
+my $NABU   = "\xE9\x82\xA3\xE4\xB8\x8D\xE6\x98\xAF"; # 那不是
+my $NA     = "\xE9\x82\xA3\xE6\x98\xAF";             # 那是
+my $YQSHUO = "\xE4\xB8\x8E\xE5\x85\xB6\xE8\xAF\xB4"; # 与其说
+my $BRSHUO = "\xE4\xB8\x8D\xE5\xA6\x82\xE8\xAF\xB4"; # 不如说
+my $DAIZHE = "\xEF\xBC\x8C\xE5\xB8\xA6\xE7\x9D\x80"; # ，带着
+my $ZHIDAO = "\xE7\x9F\xA5\xE9\x81\x93";             # 知道
+my $TA     = "\xE4\xBB\x96";                          # 他
+my $TA2    = "\xE5\xA5\xB9";                          # 她
+my $JUHAO  = "\xE3\x80\x82";                          # 。
+my $QOPEN  = "\xE2\x80\x9C";                          # “
+my $QCLOSE = "\xE2\x80\x9D";                          # ”
+my $COMMA  = "\xEF\xBC\x8C";                          # ，
+
+# 引号跨度表（“ … ” 内不计入）
+my @QSPAN;
+{
+    my $p = 0;
+    while (1) {
+        my $s = index($t, $QOPEN, $p);
+        last if $s < 0;
+        my $e = index($t, $QCLOSE, $s + length($QOPEN));
+        last if $e < 0;
+        push @QSPAN, [$s, $e + length($QCLOSE)];
+        $p = $e + length($QCLOSE);
+    }
+}
+sub _inq {
+    my ($pos) = @_;
+    for my $sp (@QSPAN) {
+        return 1 if $pos >= $sp->[0] && $pos < $sp->[1];
+    }
+    return 0;
+}
+sub _snippet {
+    my ($pos, $nchars) = @_;
+    my $s = substr($t, $pos, $nchars * 4);
+    my $out = "";
+    my $c = 0;
+    while ($s =~ /$CHAR/g) {
+        last if $c++ >= $nchars;
+        $out .= $&;
+    }
+    return $out;
+}
+
+my %patN = (T1 => 0, T2 => 0, T3 => 0, T4 => 0, T5 => 0, T6 => 0);
+my %patSample;
+
+# T1/T2：从每个「不是」向后看 1–24 字，按 而是 → 更像是/倒像/像是 → 是 归类
+{
+    my $p = 0;
+    while (1) {
+        my $s = index($t, $BUSHI, $p);
+        last if $s < 0;
+        $p = $s + length($BUSHI);
+        next if _inq($s);
+        my $win = substr($t, $s, length($BUSHI) + 24 * 4);
+        if ($win =~ /^(?:\Q$BUSHI\E)(?:$CHAR){1,24}\Q$ERSHI\E/) {
+            $patN{T1}++;
+            $patSample{T1} //= _snippet($s, 18);
+        }
+        elsif ($win =~ /^(?:\Q$BUSHI\E)(?:$CHAR){1,24}(?:\Q$GENG\E|\Q$DAOX\E|\Q$XIANGS\E)/) {
+            $patN{T2}++;
+            $patSample{T2} //= _snippet($s, 18);
+        }
+        elsif ($win =~ /^(?:\Q$BUSHI\E)(?:$CHAR){1,24}(?:\Q$COMMA\E)?\Q$SHI\E/) {
+            $patN{T1}++;
+            $patSample{T1} //= _snippet($s, 18);
+        }
+    }
+}
+# T3：那不是X。那是Y
+{
+    my $p = 0;
+    while (1) {
+        my $s = index($t, $NABU, $p);
+        last if $s < 0;
+        $p = $s + length($NABU);
+        next if _inq($s);
+        my $win = substr($t, $s, length($NABU) + 20 * 4);
+        if ($win =~ /^(?:\Q$NABU\E)(?:$CHAR){1,20}\Q$JUHAO\E(?:$WS)*\Q$NA\E/) {
+            $patN{T3}++;
+            $patSample{T3} //= _snippet($s, 18);
+        }
+    }
+}
+# T4 与其说…不如说
+{
+    my $p = 0;
+    while (1) {
+        my $s = index($t, $YQSHUO, $p);
+        last if $s < 0;
+        $p = $s + length($YQSHUO);
+        next if _inq($s);
+        my $win = substr($t, $s, length($YQSHUO) + 20 * 4);
+        if ($win =~ /^(?:\Q$YQSHUO\E)(?:$CHAR){1,20}(?:\Q$COMMA\E)?\Q$BRSHUO\E/) {
+            $patN{T4}++;
+            $patSample{T4} //= _snippet($s, 16);
+        }
+    }
+}
+# T5 ，带着…
+{
+    my $p = 0;
+    while (1) {
+        my $s = index($t, $DAIZHE, $p);
+        last if $s < 0;
+        $p = $s + length($DAIZHE);
+        next if _inq($s);
+        $patN{T5}++;
+        $patSample{T5} //= _snippet($s, 16);
+    }
+}
+# T6 他/她知道…
+{
+    my $p = 0;
+    while (1) {
+        my $s = index($t, $ZHIDAO, $p);
+        last if $s < 0;
+        $p = $s + length($ZHIDAO);
+        next if _inq($s);
+        my $pre = $s >= 3 ? substr($t, $s - 3, 3) : "";
+        if ($pre eq $TA || $pre eq $TA2) {
+            $patN{T6}++;
+            $patSample{T6} //= _snippet($s - 3, 16);
+        }
+    }
+}
+
+my @PATDEF = (
+    ["T1", "不是A（而）是B", 0, $patN{T1}, $patSample{T1}],
+    ["T2", "不是A更像是/倒像/像是B", 0, $patN{T2}, $patSample{T2}],
+    ["T3", "那不是X。那是Y", 0, $patN{T3}, $patSample{T3}],
+    ["T4", "与其说A不如说B", 1, $patN{T4}, $patSample{T4}],
+    ["T5", "，带着…", 1, $patN{T5}, $patSample{T5}],
+    ["T6", "他/她知道…", 1, $patN{T6}, $patSample{T6}],
+);
+
 print "总字数=$total\n";
 for my $r (sort { $b->{perK} <=> $a->{perK} } @results) {
     printf "  [%s] %s: %.2f/千字 (%d次)%s\n", $r->{tier}, $r->{word}, $r->{perK}, $r->{n}, $r->{flag};
 }
 print "连环堆叠句: $stack 句 ($stackPer10k 句/万字)" . ($stack ? " | 示例: $stackSample" : "") . "\n";
+print "毒级句式:\n";
+for my $pd (@PATDEF) {
+    my ($id, $label, $cap, $n, $smp) = @$pd;
+    my $flag = ($n > $cap) ? " ❌" : "";
+    my $line = sprintf("  [%s] %s: %d次%s", $id, $label, $n, $flag);
+    $line .= " | 示例: $smp" if defined($smp) && $smp ne "";
+    print "$line\n";
+}

@@ -7,10 +7,9 @@
 标准：
 - 闭环只认 `[书名]/.done/` 空标记（size=0）；非空无效。
 - 标记/报告章号：`第NNN章` 与 `第N章`。
-- 默认硬校验（有 zhuque 时）：报告须含「人工证据包」；结构证据类别 ≥2 且至少 1 类强证据；
-  报告声明的段号不得超过正文段落数（能找到正文时）。`--soft-report` 降为警告。
 - 默认要求 `第NNN章_chapter.done`；`--no-chapter-done` 仅供流水线中途检查。
-- `.done_zhuque` = 4.1b–4.1e 已登记；朱雀达标以用户回传三态为准。
+- 检测层仅客观指标（禁词/句长分布/毒级句式，见 03_26 4.1b–4.1c）；无人工证据包校验。
+- `--soft-report` 已废弃（占位兼容，不再有报告硬校验）。
 
 用法：
   python scripts/check-done.py --project "路径/书名" --chapter 12
@@ -74,8 +73,7 @@ def load_rules() -> dict:
         print(f"❌ 规则单源解析失败：{RULES_PATH}（须为 JSON 对象）")
         raise SystemExit(1)
     errs: list[str] = []
-    for key in ("base_marks", "evidence_rules", "section_title", "min_hits",
-                "require_strong", "claim_para_pattern", "body_globs", "task_sheet"):
+    for key in ("base_marks", "body_globs", "task_sheet"):
         if key not in rules:
             errs.append(f"缺 {key}")
     bm = rules.get("base_marks")
@@ -84,42 +82,6 @@ def load_rules() -> dict:
             errs.append("base_marks 须为数组")
         elif not all(isinstance(x, str) for x in bm):
             errs.append("base_marks 元素须为字符串")
-    if "evidence_rules" in rules:
-        if not isinstance(rules["evidence_rules"], list):
-            errs.append("evidence_rules 须为数组")
-        elif not all(isinstance(r, dict) and {"name", "pattern", "strong"} <= set(r) for r in rules["evidence_rules"]):
-            errs.append("evidence_rules[i] 须为含 name/pattern/strong 的对象")
-        else:
-            for _er in rules["evidence_rules"]:
-                _ep = _er["pattern"]
-                if not isinstance(_ep, str):
-                    errs.append("evidence_rules[i].pattern 须为字符串")
-                elif re.search(r"\(\?P<|\(\?<|\(\?P=", _ep):
-                    errs.append("evidence_rules[i].pattern 须为跨引擎安全语法（禁命名组/命名回引 (?P<、(?<、(?P=）")
-                else:
-                    try:
-                        re.compile(_ep)
-                    except re.error:
-                        errs.append("evidence_rules[i].pattern 正则无效")
-    if "section_title" in rules and not isinstance(rules["section_title"], str):
-        errs.append("section_title 须为字符串")
-    if "min_hits" in rules:
-        mh = rules["min_hits"]
-        if not (isinstance(mh, int) and not isinstance(mh, bool)):
-            errs.append("min_hits 须为整数")
-    if "claim_para_pattern" in rules:
-        if not isinstance(rules["claim_para_pattern"], str):
-            errs.append("claim_para_pattern 须为字符串")
-        else:
-            _cp = rules["claim_para_pattern"]
-            # 命名组/命名回引两方言互不兼容（py 只认 (?P<x>、ps1 只认 (?<x>）→ 统一在双引擎拒收，跨引擎才可判
-            if re.search(r"\(\?P<|\(\?<|\(\?P=", _cp):
-                errs.append("claim_para_pattern 须为跨引擎安全语法（禁命名组/命名回引 (?P<、(?<、(?P=）")
-            else:
-                try:
-                    re.compile(_cp)
-                except re.error:
-                    errs.append("claim_para_pattern 正则无效")
     if "body_globs" in rules:
         if not isinstance(rules["body_globs"], list):
             errs.append("body_globs 须为数组")
@@ -148,11 +110,6 @@ def load_rules() -> dict:
 # 惰性加载（对齐 ps1 同序：项目目录 → .done → 规则单源；导入期不加载，复合故障首条归因与 ps1 一致）
 RULES: dict = {}
 BASE_MARKS: list[str] = []
-EVIDENCE_RULES: list[tuple[str, str, bool]] = []
-SECTION_TITLE: str = ""
-MIN_HITS: int = 0
-REQUIRE_STRONG: bool = False
-CLAIM_PARA_RE: re.Pattern[str] | None = None
 STATE_MARK: dict = {}
 BODY_GLOBS: list[str] = []
 PHASE_COMPRESS: dict = {}
@@ -161,14 +118,9 @@ CONTENT_CHECKS: list[dict] = []
 
 
 def _init_rules() -> None:
-    global RULES, BASE_MARKS, EVIDENCE_RULES, SECTION_TITLE, MIN_HITS, REQUIRE_STRONG, CLAIM_PARA_RE, STATE_MARK, BODY_GLOBS, PHASE_COMPRESS, FILE_GATES, CONTENT_CHECKS, TASK_SHEET, TASK_DIRS, TASK_SUFFIX, TASK_SECTIONS, TASK_ITEM_MARK
+    global RULES, BASE_MARKS, STATE_MARK, BODY_GLOBS, PHASE_COMPRESS, FILE_GATES, CONTENT_CHECKS, TASK_SHEET, TASK_DIRS, TASK_SUFFIX, TASK_SECTIONS, TASK_ITEM_MARK
     RULES = load_rules()
     BASE_MARKS = list(RULES["base_marks"])
-    EVIDENCE_RULES = [(r["name"], r["pattern"], bool(r["strong"])) for r in RULES["evidence_rules"]]
-    SECTION_TITLE = RULES["section_title"]
-    MIN_HITS = int(RULES["min_hits"])
-    REQUIRE_STRONG = bool(RULES["require_strong"])
-    CLAIM_PARA_RE = re.compile(RULES["claim_para_pattern"])
     STATE_MARK = RULES.get("state_mark", {})
     BODY_GLOBS = list(RULES["body_globs"])
     PHASE_COMPRESS = RULES.get("phase_compress", {})
@@ -181,7 +133,6 @@ def _init_rules() -> None:
     TASK_SUFFIX = TASK_SHEET["suffix"]
     TASK_SECTIONS = list(TASK_SHEET["required_sections"])
     TASK_ITEM_MARK = TASK_SHEET["required_item_mark"]
-    _init_evidence_rules()
 
 # 章节任务书结构门禁（P0-2）——同为规则单源派生，随 _init_rules 惰性加载
 TASK_SHEET: dict = {}
@@ -244,94 +195,6 @@ def classify_first(
     return classify_marker(found), warnings
 
 
-def match_evidence(text: str) -> tuple[list[str], list[str], list[str]]:
-    """返回 (命中类别, 强证据类别, 强类别全表)。"""
-    hits: list[str] = []
-    strong_hits: list[str] = []
-    strong_names: list[str] = []
-    for name, pattern, is_strong in EVIDENCE_RULES:
-        if is_strong:
-            strong_names.append(name)
-        if re.search(pattern, text):
-            hits.append(name)
-            if is_strong:
-                strong_hits.append(name)
-    return hits, strong_hits, strong_names
-
-
-def split_body_paragraphs(text: str) -> list[str]:
-    """按空行分段；无空行则按非空行。首块为章节标题时不计入（与 count_body_paragraphs 同口径）。"""
-    blocks: list[str] = []
-    cur: list[str] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line:
-            if cur:
-                blocks.append("\n".join(cur))
-                cur = []
-            continue
-        cur.append(line)
-    if cur:
-        blocks.append("\n".join(cur))
-    if not blocks:
-        return []
-    # 约定：首块为章节标题时段号从正文块起算（标题不计）。
-    # 标题判定（与 check-done.ps1 Count-BodyParagraphs 逐字同口径）：
-    # 块数>1 且首块前 40 个 UTF-16 码元内含「第」或「章」→ 视为标题。
-    def _head40(s: str) -> str:
-        return s.encode("utf-16-le")[:80].decode("utf-16-le", errors="ignore")
-
-    if len(blocks) > 1:
-        is_heading = any(x in _head40(blocks[0]) for x in ("第", "章"))
-        if is_heading:
-            blocks = blocks[1:]
-    elif len(blocks) == 1 and "\n" in blocks[0]:
-        # 单块内换行且首行以「第」开头 → 视作逐行段落且首行为标题
-        lines = [ln for ln in blocks[0].splitlines() if ln.strip()]
-        if len(lines) > 1 and lines[0][:2].startswith("第"):
-            return lines[1:]
-        return lines
-    return blocks
-
-
-def count_body_paragraphs(text: str) -> int:
-    """按空行分段计数（正文段落数；标题不计入段号口径）。"""
-    return len(split_body_paragraphs(text))
-
-
-def find_body(project: Path, nnn: str, chapter: int) -> Path | None:
-    body_dir = project / "正文"
-    if not body_dir.is_dir():
-        return None
-    def _guard_dir(cands) -> Path | None:
-        # 目录冒充正文 → 双引擎同文案 rc1（对 ps1 fail-closed 头注「目录当报告等场景不得 exit0 放行」纪律）
-        for p in cands:
-            if p.is_dir():
-                print(f"❌ 正文交叉校验：正文候选路径是目录（应为 .txt 文件）：{p}")
-                raise SystemExit(1)
-        return None
-    for glob in BODY_GLOBS:
-        pattern = glob.format(nnn=nnn, ch=chapter)
-        # 排序取首个：文件系统 glob 顺序不定，与 ps1 Sort-OrdinalPaths（Ordinal 码点序）对齐（ps1 已弃 culture Sort-Object）
-        _c1 = sorted(body_dir.parent.glob(pattern.replace("\\", "/")))
-        _guard_dir(_c1)
-        for p in _c1:
-            if p.is_file():
-                return p
-        _c2 = sorted(body_dir.glob(Path(pattern).name))
-        _guard_dir(_c2)
-        for p in _c2:
-            if p.is_file():
-                return p
-    # 兜底：前缀匹配
-    for prefix in (f"第{nnn}章", f"第{chapter}章"):
-        matches = sorted(body_dir.glob(f"{prefix}*.txt"))
-        _guard_dir(matches)
-        if matches:
-            return matches[0]
-    return None
-
-
 def _try_i32(s: object) -> int | None:
     """对齐 .NET Int32.TryParse：去前导零后仅 ASCII 十进制、≤10 位且 ≤ 2^31-1。"""
     txt = s if isinstance(s, str) else ("" if s is None else str(s))
@@ -342,159 +205,13 @@ def _try_i32(s: object) -> int | None:
     return n if n <= 2_147_483_647 else None
 
 
-def check_body_claims(report_text: str, body: Path) -> list[str]:
-    """报告声明段号 vs 正文段落数（上限口径）+ 人工证据存在性/规模校验（防按正则模板伪造报告）。"""
-    claimed = []
-    for m in CLAIM_PARA_RE.findall(report_text):
-        n = _try_i32(m)  # 对齐 ps1 Int32.TryParse：仅 ASCII 十进制且 ≤ 2^31-1，其余安全跳过
-        if n is not None:
-            claimed.append(n)
-    try:
-        body_text = body.read_text(encoding="utf-8-sig", errors="replace")
-    except OSError as exc:
-        return [f"正文交叉校验：无法读取正文 {body}：{exc}"]
-    para_n = count_body_paragraphs(body_text)
-    errs: list[str] = []
-    max_claim = max(claimed) if claimed else 0
-    if max_claim > para_n:  # para_n == 0（空正文）同样报错：段号声明不得被空正文吞掉
-        errs.append(
-            f"正文交叉校验：报告声明最大段号 第{max_claim}段，但正文仅约 {para_n} 段"
-            f"（报告段号必须落在正文范围内）→ {body}"
-        )
-    errs.extend(_check_evidence(report_text, body_text, para_n, body))
-    return errs
-
-
-# 人工证据存在性/规模校验（规则派生：仅强证据规则参与的声明才校验）
-_STRONG_PARA_RULES: list[tuple[str, re.Pattern[str]]] = []   # 名以「段号」结尾的强规则
-_STRONG_TOTAL_RULES: list[tuple[str, re.Pattern[str]]] = []  # 名以「字数」结尾的强规则
-_PARA_NUM_RE = re.compile(r"第\s*(\d+)\s*段")
-_CLAIM_NUM_RE = re.compile(r"(约|合计|共|至少|超过|≥|>)\s*(\d+)\s*字")
-_POINT_PREFIX = ("约", "合计", "共")           # 点估计声明
-_LOWER_PREFIX = ("至少", "超过", "≥", ">")    # 下限声明
-
-
-def _init_evidence_rules() -> None:
-    global _STRONG_PARA_RULES, _STRONG_TOTAL_RULES
-    _STRONG_PARA_RULES = []
-    _STRONG_TOTAL_RULES = []
-    for _name, _pat, _strong in EVIDENCE_RULES:
-        if not _strong:
-            continue
-        _p = re.compile(_pat)
-        if _name.endswith("段号"):
-            _STRONG_PARA_RULES.append((_name, _p))
-        elif _name.endswith("字数"):
-            _STRONG_TOTAL_RULES.append((_name, _p))
-        # 名含「300」的强规则（人工段-≥300字）的声明按前缀归入下限口径提取，不再
-        # 单独走「最长单段≥300」判定——那与「合计≥300字」聚合语义冲突（多段合计
-        # 达标但单段不足会误伤），统一为：实际合计 ≥ 声明值。
-
-
-def _han_len(s: str) -> int:
-    """汉字口径字数（与 03_06 步骤4⑤ / _state.json wordcounts 主口径一致）。"""
-    return sum(1 for ch in s if "\u4e00" <= ch <= "\u9fff")
-
-
-def _extract_evidence_claims(line: str) -> tuple[list[int], list[int], list[int]]:
-    """单行提取：(段号声明, 点估计字数, 下限字数)。仅统计强证据规则命中的声明。
-
-    点估计=约/合计/共N字；下限=至少/超过/≥/>N字。同值去重、保序。
-    """
-    paras: list[int] = []
-    for _name, p in _STRONG_PARA_RULES:
-        for m in p.finditer(line):
-            # 命中处到行尾全量提取：同行「第3段、第7段」全收（懒惰匹配只吃到第3段）
-            for pm in _PARA_NUM_RE.finditer(line[m.start():]):
-                v = _try_i32(pm.group(1))
-                if v is not None and v >= 1:
-                    paras.append(v)
-    points: list[int] = []
-    lowers: list[int] = []
-    for _name, p in _STRONG_TOTAL_RULES:
-        for m in p.finditer(line):
-            for nm in _CLAIM_NUM_RE.finditer(line[m.start():]):
-                v = _try_i32(nm.group(2))
-                if v is None:
-                    continue
-                if nm.group(1) in _POINT_PREFIX:
-                    points.append(v)
-                else:
-                    lowers.append(v)
-    return (
-        list(dict.fromkeys(paras)),
-        list(dict.fromkeys(points)),
-        list(dict.fromkeys(lowers)),
-    )
-
-
-def _check_evidence(
-    report_text: str, body_text: str, para_n: int, body: Path
-) -> list[str]:
-    """存在性：声明段号须真实落在正文；规模：字数声明与正文核对（汉字口径）。
-
-    归因口径 = 同行声明段号对应段落的汉字合计（人工段必为正文子集）。
-    - 点估计（约/合计/共N字）：同行仅一条时按 50%–160% 容差；同行多条（「各约N字」
-      并列形式）逐条只核 50% 下限——逐条归属不明，拿并列单段值去比段落合计会误伤。
-    - 下限（至少/超过/≥/>N字）：实际合计 ≥ 声明值（聚合语义，非最长单段）。
-    - 同行未列段号：以正文整体规模作上限粗校（防虚报总量逃逸）。
-    """
-    errs: list[str] = []
-    para_list = split_body_paragraphs(body_text)
-    han_list = [_han_len(p) for p in para_list]
-    total_han = sum(han_list)
-    for line in report_text.splitlines():
-        paras, points, lowers = _extract_evidence_claims(line)
-        if not (paras or points or lowers):
-            continue
-        for n in sorted(set(paras)):
-            if n > para_n:
-                errs.append(
-                    f"人工证据存在性校验：报告声明人工段 第{n}段，但正文不存在（正文共 {para_n} 段）→ {body}"
-                )
-        valid = sorted({n for n in paras if 1 <= n <= para_n})
-        if valid:
-            actual = sum(han_list[n - 1] for n in valid)
-            pts = [t for t in points if t >= 50]
-            if len(pts) == 1:
-                t = pts[0]
-                if not (0.5 * t <= actual <= 1.6 * t):
-                    errs.append(
-                        f"人工证据规模校验：报告声明人工段合计约 {t} 字，"
-                        f"但对应段落实际合计 {actual} 字（汉字口径，容差 50%–160%）→ {body}"
-                    )
-            else:
-                for t in pts:  # 0 条或多条：只核 50% 下限
-                    if actual < 0.5 * t:
-                        errs.append(
-                            f"人工证据规模校验：报告声明人工段字数 {t} 字，"
-                            f"但对应段落实际合计 {actual} 字（汉字口径，不足声明的 50%）→ {body}"
-                        )
-            for t in lowers:
-                if actual < t:
-                    errs.append(
-                        f"人工证据规模校验：报告声明人工段字数 ≥{t} 字（下限），"
-                        f"但对应段落实际合计 {actual} 字（汉字口径，未达声明下限）→ {body}"
-                    )
-        elif not paras and (points or lowers):
-            for t in dict.fromkeys(list(points) + list(lowers)):
-                if t > total_han:
-                    errs.append(
-                        f"人工证据规模校验：报告声明人工段字数 {t} 字，超过正文整体规模"
-                        f"（全文约 {total_han} 字，汉字口径）→ {body}"
-                    )
-    return errs
-
-
 def check_report(
-    project: Path, nnn: str, chapter: int, has_zhuque: bool
+    project: Path, nnn: str, chapter: int
 ) -> tuple[str, list[str], list[str]]:
-    """返回 (状态, 错误/警告消息列表, 章号冲突告警)。
+    """报告存在性校验（人工证据包校验已移除；U 产出的全量审核报告须落盘）。
 
-    状态：skipped / missing / no-section / weak-section / body-mismatch / ok
+    返回 (状态, 错误消息列表, 章号冲突告警)。状态：missing / ok
     """
-    if not has_zhuque:
-        return "skipped", [], []
     report_dir = project / "报告"
     report_path, report_warns = resolve_existing(
         report_dir, nnn, chapter, "_全量审核报告.md"
@@ -506,41 +223,9 @@ def check_report(
         )
         return (
             "missing",
-            [
-                f"报告校验：存在 .done_zhuque，但未找到审核报告（疑似只造标记未写报告）：{expected}"
-            ],
+            [f"报告校验：未找到审核报告：{expected}"],
             report_warns,
         )
-    text = report_path.read_text(encoding="utf-8-sig", errors="replace")
-    if SECTION_TITLE not in text:
-        return (
-            "no-section",
-            [
-                f"报告校验：审核报告未出现「{SECTION_TITLE}」节标题（4.1e 可能未真正执行）：{report_path}"
-            ],
-            report_warns,
-        )
-    hits, strong_hits, strong_names = match_evidence(text)
-    need_strong = REQUIRE_STRONG
-    if len(hits) < MIN_HITS or (need_strong and not strong_hits):
-        hit_txt = ", ".join(hits) if hits else "（无）"
-        strong_txt = ", ".join(strong_hits) if strong_hits else "（无）"
-        return (
-            "weak-section",
-            [
-                "报告校验：报告含「人工证据包」标题但结构证据不足"
-                f"（证据类别命中 {len(hits)}/≥{MIN_HITS}"
-                + (" 且须含强证据：" + " / ".join(strong_names) if need_strong else "")
-                + "；强证据=人工段/人工注入/段落位置与段号或字数邻接）"
-                f"。命中类别：{hit_txt}；强证据：{strong_txt} → {report_path}"
-            ],
-            report_warns,
-        )
-    body = find_body(project, nnn, chapter)
-    if body is not None:
-        body_errs = check_body_claims(text, body)
-        if body_errs:
-            return "body-mismatch", body_errs, report_warns
     return "ok", [], report_warns
 
 
@@ -863,7 +548,7 @@ def _chapter_gate_errors(project: Path, chapter: int) -> list[str]:
         errs.append("缺 chapter.done")
     elif cstate == "nonempty":
         errs.append("chapter.done 非空（标准=size0）")
-    report_status, report_msgs, _ = check_report(project, nnn, chapter, "zhuque" in present)
+    report_status, report_msgs, _ = check_report(project, nnn, chapter)
     errs.extend(report_msgs)
     if state_on and STATE_MARK.get("require_last_committed", True):
         try:
@@ -1030,10 +715,8 @@ def main() -> int:
     has_chapter = chapter_state == "present" or (
         chapter_state == "nonempty" and args.allow_non_empty
     )
-    has_zhuque = "zhuque" in present
-
     report_status, report_msgs, report_warns = check_report(
-        project, nnn, chapter, has_zhuque
+        project, nnn, chapter
     )
     name_conflicts.extend(report_warns)
     report_fail = bool(report_msgs) and not soft_report
@@ -1116,13 +799,8 @@ def main() -> int:
                 f"提示：缺 {str(STATE_MARK.get('name', 'state'))} → 先 draft --chapter N 生成事务、填 delta，再 commit --chapter N --input <事务文件>"
                 "（派生一致性用 state_commit check 核验）"
             )
-        if "zhuque" in missing:
-            print(
-                "提示：缺 zhuque → 须补跑 03_26 4.1b–4.1e 人工证据包（见 modules/03_26_功能模块.md）"
-            )
         if has_chapter:
             print("异常：chapter.done 已存在但必需标记不齐/非空（疑似提前闭环/标记被删）")
-        print("语义提醒：.done 齐全 ≠ 朱雀「人工>疑似」达标；达标以用户回传三态为准")
         if args.allow_non_empty:
             print("⚠️ 已启用 --allow-non-empty（仅限用户调试；宿主/LLM 禁止用此开关宣称闭环）")
         print_report_msgs("⚠️ 报告校验诊断：")
@@ -1183,11 +861,10 @@ def main() -> int:
 
     print()
     print(
-        f"✅ 第{nnn}章必需空 .done 已齐（允许称流水线闭环；朱雀目标仍以用户回传三态为准）"
+        f"✅ 第{nnn}章必需空 .done 已齐（允许称流水线闭环）"
     )
     print(
-        "对外汇报硬约定：必须分列「流水线闭环」与「朱雀三态/待检测」；"
-        "禁止只贴 .done 或本脚本 exit0 冒充检测通过"
+        "客观检测口径见 03_26 4.1b–4.1c（禁词/句长分布/毒级句式）；本脚本只核 .done 闭环"
     )
     if args.allow_non_empty:
         print("⚠️ 已启用 --allow-non-empty（仅限用户调试；宿主/LLM 禁止用此开关宣称闭环）")

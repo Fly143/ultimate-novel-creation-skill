@@ -1,12 +1,12 @@
 ﻿# ============================================================
 # 全能小说作家 - CI 完整性审计脚本（GitHub Actions 调用）
 # 检查：①死引用 ②孤儿文件 ③版本号一致性(SKILL vs README徽章) ④残留英文路径token
-#      ⑤裸英文术语(警告) ⑥裸行号引用(警告) ⑦写后顺序与 zhuque 门禁一致性
+#      ⑤裸英文术语(警告) ⑥裸行号引用(警告) ⑦写后顺序与客观检测门禁一致性
 # 用法：pwsh .github/scripts/audit.ps1 -Root <仓库路径> [-StrictOrphan] [-LintTerm] [-LintLineRef] [-LintOrder:$true|$false]（[bool] 参数，禁裸用；仅 pwsh 可传，PS5.1 -File 下绑定失败）
 #   -StrictOrphan : 孤儿判定收紧为「必须存在指向该资产路径的引用」（默认关闭，便于渐进收紧）
 #   -LintTerm     : 额外检查裸英文术语 volume/phase/stage/summary（仅警告，不阻断）
 #   -LintLineRef  : 额外检查「第N行」式行号引用（仅警告，不阻断；仅定位文档结构的语境——区间行号/结构词后 10 字内/*.md 后 15 字内，裸「第N行」不告警）
-#   -LintOrder    : 额外检查写后顺序权威（先朱雀后修复）与 .done_zhuque 语义锚点（默认开启可单独关：-LintOrder:$false）
+#   -LintOrder    : 额外检查写后顺序权威（先客观检测 4.1b–4.1c 后修复）与语义边界（默认开启可单独关：-LintOrder:$false）
 # 发现问题输出清单并 exit 1（CI 失败）；全部通过 exit 0。
 # 已知限制：参数绑定错误（未知旗标/bool 裸传）在脚本体执行前抛出，本文件的 OutputEncoding 修复来不及生效——
 #   PS5.1 -File 下该类错误文案经 git-bash 捕获可能乱码（rc1 语义不变，仅文案）；如需准确文案看绑定错误的参数名。
@@ -239,17 +239,17 @@ if($LintLineRef){
   }
 }
 
-# ---------- ⑦ 写后顺序与 zhuque 门禁一致性（防多文件再次漂移）----------
+# ---------- ⑦ 写后顺序与客观检测门禁一致性（防多文件再次漂移）----------
 
-# 顺序权威 = modules/03_26_功能模块.md 步骤4（先朱雀 4.1b–4.1e → .done_zhuque → 再修复）。
+# 顺序权威 = modules/03_26_功能模块.md 步骤4（先客观检测 4.1b–4.1c → 再修复）。
 # 正向锚点用正则（允许「先/均先/无论…先」等同义表述）；错序检测看本行+上一行豁免窗。
 if($LintOrder){
   $orderFiles = @(
     @{ Path='modules/03_26_功能模块.md'; Re='(先|均先).{0,8}(执行|做|跑)?.{0,4}4\.1b' },
-    @{ Path='modules/00_强制执行协议.md'; Re='(先|均先).{0,6}(跑|执行)?.{0,4}朱雀|顺序唯一权威|先\s*4\.1b' },
-    @{ Path='SKILL.md'; Re='(先|均先).{0,6}(跑|执行)?.{0,4}朱雀|先\s*4\.1b' },
-    @{ Path='system_prompt.md'; Re='(先|均先|无论).{0,8}(跑|执行)?.{0,6}朱雀|先\s*4\.1b|无论 PASS/FAIL，先' },
-    @{ Path='README.md'; Re='(先|均先).{0,6}(跑|写)?.{0,6}(4\.1b|朱雀)|先\s*zhuque' }
+    @{ Path='modules/00_强制执行协议.md'; Re='(先|均先).{0,6}(跑|执行)?.{0,4}客观检测|顺序唯一权威|先\s*4\.1b' },
+    @{ Path='SKILL.md'; Re='(先|均先).{0,6}(跑|执行)?.{0,4}客观检测|先\s*4\.1b' },
+    @{ Path='system_prompt.md'; Re='(先|均先|无论).{0,8}(跑|执行)?.{0,6}(客观检测|朱雀)|先\s*4\.1b|无论 PASS/FAIL，先' },
+    @{ Path='README.md'; Re='(先|均先).{0,6}(跑|写)?.{0,6}(4\.1b|客观检测)' }
   )
   foreach($spec in $orderFiles){
     $fp = Join-Path $Root $spec.Path
@@ -259,15 +259,12 @@ if($LintOrder){
     }
     $text = [System.IO.File]::ReadAllText($fp, $enc)
     if(-not [regex]::IsMatch($text, $spec.Re)){
-      $errors += "顺序一致性：$($spec.Path) 缺少「先朱雀/先 4.1b」正向锚点（正则：$($spec.Re)）"
-    }
-    if($text -notmatch 'done_zhuque'){
-      $errors += "顺序一致性：$($spec.Path) 未出现 done_zhuque（闭环门禁锚点缺失）"
+      $errors += "顺序一致性：$($spec.Path) 缺少「先客观检测/先 4.1b」正向锚点（正则：$($spec.Re)）"
     }
   }
   # 禁止把错误顺序写成必做（本行或上一行出现豁免词则放行）
-  $wrongOrderRe = '(先修复再朱雀|先修复后朱雀|先修复，后朱雀|修复后(再)?朱雀|修复完成后(再)?(执行|跑)?朱雀|先跑修复、后跑朱雀|修复\s*→\s*朱雀|修复\s*→\s*\.done_zhuque|修复后再(跑)?朱雀|修复，再(跑)?朱雀)'
-  $allowRe = '(禁止|不得|禁写|勿写|错误顺序|互斥|不要写成|不要写|禁止写成|不得写成|禁止把|不得把|严禁|非必做|非强制|勿)'
+  $wrongOrderRe = '(先修复再(朱雀|客观检测|4\.1b)|先修复后(朱雀|客观检测)|修复后(再)?(朱雀|客观检测|4\.1b)|修复\s*→\s*(朱雀|4\.1b)|修复\s*→\s*\.done_zhuque)'
+  $allowRe = '(禁止|不得|禁写|勿写|错误顺序|互斥|不要写成|不要写|禁止写成|不得写成|禁止把|不得把|严禁|非必做|非强制|勿|已移除|已停用)'
   $orderHits = @()
   Get-ChildItem -Recurse -File -LiteralPath $Root -Filter *.md | ForEach-Object {
     $rel = $_.FullName.Substring($Root.Length+1) -replace '\\','/'
@@ -282,7 +279,7 @@ if($LintOrder){
         $prev = ''
         if($i -gt 0){ $prev = $lines[$i-1] }
         if(($ln -notmatch $allowRe) -and ($prev -notmatch $allowRe)){
-          $orderHits += "$rel :$($i+1) 疑似写成「先修复后朱雀」必做顺序"
+          $orderHits += "$rel :$($i+1) 疑似写成「先修复后检测」必做顺序"
         }
       }
     }
@@ -291,17 +288,14 @@ if($LintOrder){
     $errors += "顺序一致性：发现 $($orderHits.Count) 处错误写后顺序表述："
     $orderHits | Select-Object -Unique | ForEach-Object { $errors += "  $_" }
   }
-  # 语义边界 / 双验收：权威文件应区分「流水线闭环(.done)」与「朱雀检测达标(用户三态)」
+  # 语义边界：权威文件应区分「流水线闭环(.done)」与「客观检测达标(脚本读数)」
   $semanticFiles = @('README.md','modules/00_强制执行协议.md','modules/03_26_功能模块.md','SKILL.md','system_prompt.md')
   foreach($sf in $semanticFiles){
     $fp = Join-Path $Root $sf
     if(-not (Test-Path -LiteralPath $fp)){ continue }
     $text = [System.IO.File]::ReadAllText($fp, $enc)
-    if($text -notmatch '(语义边界|双验收|≠\s*朱雀|不等于.*人工|≠\s*检测|存在 ≠ 检测|≠ 检测已通过)'){
-      $warns += "顺序一致性（警告）：$sf 建议显式写明流水线闭环 ≠ 朱雀检测达标（语义边界/双验收）"
-    }
-    if($sf -ne 'modules/03_26_功能模块.md' -and $text -notmatch '(人工介入|真人|全自动|纯 AI|纯AI).{0,60}(疑似|人工|达标|介入|不保证)|全自动.{0,30}不保证'){
-      $warns += "顺序一致性（警告）：$sf 建议说明纯 AI 全自动下「人工>疑似」不一定可达（需真人介入）"
+    if($text -notmatch '(语义边界|≠\s*检测|不等于.*检测|存在 ≠ 检测|≠ 检测已通过|客观检测达标)'){
+      $warns += "顺序一致性（警告）：$sf 建议显式写明流水线闭环 ≠ 客观检测达标（语义边界）"
     }
   }
   # 工具脚本存在性 + 默认硬校验/chapter 必需 文档提及
@@ -323,8 +317,8 @@ if($LintOrder){
     if(-not (Test-Path -LiteralPath $checkRules)){
       $errors += "顺序一致性：check-done 规则单源 scripts/check-done-rules.json 不存在"
     }
-    if($docBlob -notmatch '人工证据包' -or $docBlob -notmatch '(硬校验|soft-report|SoftReport|默认硬)'){
-      $warns += "顺序一致性（警告）：check-done 已存在，建议 README/00/SKILL 至少一处说明「人工证据包」默认硬校验（--soft-report 仅调试）"
+    if($docBlob -notmatch '(报告存在性|报告校验)'){
+      $warns += "顺序一致性（警告）：check-done 已存在，建议 README/00/SKILL 至少一处说明报告存在性校验"
     }
     if($docBlob -notmatch '(chapter\.done|默认要求 chapter|no-chapter-done|NoChapterDone)'){
       $warns += "顺序一致性（警告）：check-done 默认要求 chapter.done，建议 README/00/SKILL 提及"

@@ -3,7 +3,6 @@
     "wordcount",
     "bible",
     "summary",
-    "zhuque",
     "gates",
     "constraints",
     "logic_causal",
@@ -13,65 +12,9 @@
     "rhythm",
     "merge"
   ],
-  "section_title": "人工证据包",
-  "min_hits": 2,
-  "require_strong": true,
-  "claim_para_pattern": "第\\s*(\\d+)\\s*段",
   "body_globs": [
     "正文/第{nnn}章_*.txt",
     "正文/第{ch}章_*.txt"
-  ],
-  "evidence_rules": [
-    {
-      "name": "人工段-段号",
-      "pattern": "人工(?:段|注入)(?!不足|不够|未|没有|缺乏|缺失)[^\\n]{0,24}?第\\s*\\d+\\s*段",
-      "strong": true
-    },
-    {
-      "name": "人工段-字数",
-      "pattern": "人工(?:段|注入)(?!不足|不够|未|没有|缺乏|缺失)[^\\n]{0,24}?(?:约|合计|共|至少|超过|≥|>)\\s*\\d+\\s*字",
-      "strong": true
-    },
-    {
-      "name": "段落位置-段号",
-      "pattern": "段落位置[^\\n]{0,24}?第\\s*\\d+\\s*段",
-      "strong": true
-    },
-    {
-      "name": "人工段-≥300字",
-      "pattern": "人工(?:段|注入)(?!不足|不够|未|没有|缺乏|缺失)[^\\n]{0,24}?(?:≥|>)\\s*300\\s*字",
-      "strong": true
-    },
-    {
-      "name": "规模字数",
-      "pattern": "(?:合计|约|共|至少|超过)[^\\n]{0,6}\\d{3,}\\s*字",
-      "strong": false
-    },
-    {
-      "name": "规模-≥300字",
-      "pattern": "(?:≥|>)\\s*300\\s*字",
-      "strong": false
-    },
-    {
-      "name": "结构破坏",
-      "pattern": "结构破坏",
-      "strong": false
-    },
-    {
-      "name": "对话毛刺",
-      "pattern": "对话毛刺",
-      "strong": false
-    },
-    {
-      "name": "高疑似段",
-      "pattern": "高疑似段",
-      "strong": false
-    },
-    {
-      "name": "密度自查",
-      "pattern": "密度自查",
-      "strong": false
-    }
   ],
   "task_sheet": {
     "_comment": "章节任务书结构门禁（--require-task-sheet / -RequireTaskSheet）：写后闭环前校验细纲头部任务书；dirs 优先级从左到右（设定/细纲 为仓库实际约定）。",
@@ -89,7 +32,7 @@
     ]
   },
   "state_mark": {
-    "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（新增架构=13 项必需、10 倍数章 14 项；无 state 文件的存量项目维持 12 项、10 倍数章 13 项，向后兼容）。",
+    "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（新增架构=12 项必需、10 倍数章 13 项；无 state 文件的存量项目维持 11 项、10 倍数章 12 项，向后兼容）。",
     "name": "state",
     "auto_when_state_file": true,
     "state_file": "记忆系统/_state.json",
@@ -167,7 +110,7 @@
         "every_n": 1,
         "digest_file": ".story/text-digests.json",
         "require_when_state": true,
-        "desc": "正文指纹一致性（03_26 五·文本指纹；防 4.1e/修复轮改稿后未重跑 digest；新架构项目缺账本即红）"
+        "desc": "正文指纹一致性（03_26 五·文本指纹；防修复轮改稿后未重跑 digest；新架构项目缺账本即红）"
       },
       {
         "name": "state_consistency",

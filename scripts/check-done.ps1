@@ -312,8 +312,6 @@ function Init-RuleGlobals {
     $script:rules = $rules
     $script:required = @($rules.base_marks | ForEach-Object { [string]$_ })
     if (($Chapter % 10) -eq 0) { $script:required += 'innovation' }
-    $script:bodyGlobs = @()
-    if ($rules.body_globs) { $script:bodyGlobs = @($rules.body_globs | ForEach-Object { [string]$_ }) }
     $script:taskSheetDirs = @($rules.task_sheet.dirs | ForEach-Object { [string]$_ })
     $script:stateMarkName = 'state'
     $script:stateRel = '记忆系统/_state.json'

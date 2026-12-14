@@ -1249,27 +1249,6 @@ def _run(results: list[bool]) -> int:
                     and "状态单：skipped（auto_when_state_file=false" in o)
         results += check_engines("[修复] auto_when_state_file=false → 双引擎同判 11 项（单源双消费）", True, _auto_check)
 
-        # g) 规则单源双消费：body_globs 改 .md（ps1 历史只认前缀 *.txt）
-        _glbd = _copy_engine_dir("glob_rules")
-        _rjp = _glbd / "check-done-rules.json"
-        _rj = json.loads(_rjp.read_text(encoding="utf-8"))
-        _rj["body_globs"] = ["正文/第{nnn}章_*.md"]
-        _rjp.write_text(json.dumps(_rj, ensure_ascii=False, indent=2), encoding="utf-8")
-        p_glob = _nhd / "pglob"
-        p_glob.mkdir()
-        empty_done(p_glob, 1, BASE)
-        (p_glob / "正文").mkdir()
-        (p_glob / "正文" / "第001章_试炼.md").write_text(
-            "夜色压着山脊。\n\n老陈把烟掐了。\n\n风从谷口灌进来。\n", encoding="utf-8")
-        write_report(p_glob, 1,
-                     "# 审核报告\n## 人工证据包\n- 人工段注入：第40段，合计约320字\n"
-                     "- 段落位置：第3段起\n- 结构破坏\n")
-
-        def _glob_check(e):
-            c, o = _run_copy(_glbd, p_glob, e)
-            return c == 0 and "报告校验：ok" in o
-        results += check_engines("[修复] body_globs 单源双消费（段号交叉移除后同判 exit0）", True, _glob_check)
-
     except Exception as exc:  # noqa: BLE001
         results.append(case("[段:审计修复回归补测] 段内 setup/断言异常（登记 FAIL，后续段继续）", True, False,
                             f"{type(exc).__name__}: {exc}"))
@@ -1402,10 +1381,10 @@ def _run(results: list[bool]) -> int:
         _r.update(kw)
         return _r
     _bad_rules2 = []
-    _bad_rules2.append(("body_globs 标量", _mk(body_globs=123), 1, "body_globs 须为数组"))
     _r = dict(rules0); _r["task_sheet"] = dict(_r["task_sheet"]); _r["task_sheet"].pop("suffix")
     _bad_rules2.append(("task_sheet 缺 suffix", _r, 1, "task_sheet 缺 suffix"))
     _r = dict(rules0); _r["task_sheet"] = dict(_r["task_sheet"]); _r["task_sheet"]["dirs"] = [123]
+    _bad_rules2.append(("body_globs 标量", _mk(body_globs=123), 1, "body_globs 须为数组"))
     _bad_rules2.append(("task_sheet.dirs 元素数字", _r, 1, "task_sheet.dirs 元素须为字符串"))
     _bad_rules2.append(("空规则文件（解析路径）", "", 1, "规则单源解析失败"))
     _bad_rules2.append(("顶层数组（解析路径）", "[1,2,3]", 1, "须为 JSON 对象"))

@@ -76,17 +76,17 @@ def load_rules() -> dict:
     for key in ("base_marks", "body_globs", "task_sheet"):
         if key not in rules:
             errs.append(f"缺 {key}")
+    if "body_globs" in rules:
+        if not isinstance(rules["body_globs"], list):
+            errs.append("body_globs 须为数组")
+        elif not all(isinstance(x, str) for x in rules["body_globs"]):
+            errs.append("body_globs 元素须为字符串")
     bm = rules.get("base_marks")
     if "base_marks" in rules:
         if not isinstance(bm, list):
             errs.append("base_marks 须为数组")
         elif not all(isinstance(x, str) for x in bm):
             errs.append("base_marks 元素须为字符串")
-    if "body_globs" in rules:
-        if not isinstance(rules["body_globs"], list):
-            errs.append("body_globs 须为数组")
-        elif not all(isinstance(x, str) for x in rules["body_globs"]):
-            errs.append("body_globs 元素须为字符串")
     if "task_sheet" in rules:
         ts = rules["task_sheet"]
         if not isinstance(ts, dict):
@@ -111,18 +111,16 @@ def load_rules() -> dict:
 RULES: dict = {}
 BASE_MARKS: list[str] = []
 STATE_MARK: dict = {}
-BODY_GLOBS: list[str] = []
 PHASE_COMPRESS: dict = {}
 FILE_GATES: list[dict] = []
 CONTENT_CHECKS: list[dict] = []
 
 
 def _init_rules() -> None:
-    global RULES, BASE_MARKS, STATE_MARK, BODY_GLOBS, PHASE_COMPRESS, FILE_GATES, CONTENT_CHECKS, TASK_SHEET, TASK_DIRS, TASK_SUFFIX, TASK_SECTIONS, TASK_ITEM_MARK
+    global RULES, BASE_MARKS, STATE_MARK, PHASE_COMPRESS, FILE_GATES, CONTENT_CHECKS, TASK_SHEET, TASK_DIRS, TASK_SUFFIX, TASK_SECTIONS, TASK_ITEM_MARK
     RULES = load_rules()
     BASE_MARKS = list(RULES["base_marks"])
     STATE_MARK = RULES.get("state_mark", {})
-    BODY_GLOBS = list(RULES["body_globs"])
     PHASE_COMPRESS = RULES.get("phase_compress", {})
     _fg = RULES.get("file_gates", {})
     FILE_GATES = list(_fg.get("gates", [])) if isinstance(_fg, dict) else []

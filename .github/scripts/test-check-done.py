@@ -302,17 +302,9 @@ def write_sheet(
 
 BASE = [
     "wordcount",
-    "bible",
-    "summary",
-    "gates",
-    "constraints",
-    "logic_causal",
+    "memory",
     "review",
-    "quality",
-    "coherence",
-    "rhythm",
-    "merge",
-]
+]  # v10.1 标记合并：bible+summary→memory；gates/constraints/logic_causal/review/quality/coherence/rhythm/merge→review
 
 GOOD_REPORT = (
     "# 审核报告\n"
@@ -492,7 +484,7 @@ def _run(results: list[bool]) -> int:
 
             p4 = tmp_path / "p4"
             empty_done(p4, 1, BASE)
-            (p4 / ".done" / "第001章_merge.done").write_text("FAKE", encoding="utf-8")
+            (p4 / ".done" / "第001章_review.done").write_text("FAKE", encoding="utf-8")
             write_report(p4, 1, GOOD_REPORT)
             write_body(p4, 1, 10, long_at=(3, 7))
             results += check_engines(
@@ -785,15 +777,15 @@ def _run(results: list[bool]) -> int:
                 (proj3 / ".done" / "第001章_state.done").unlink(missing_ok=True)  # commit 会自建，先删以测缺失路径
                 code, out = run(proj3, 1, engine=e)
                 return code == 1 and "缺 1 项必需 .done：state" in out and "状态单：required" in out
-            results += check_engines("check-done：缺 state 标记 → exit1（12 项口径）", True, gate_missing)
+            results += check_engines("check-done：缺 state 标记 → exit1（4 项口径）", True, gate_missing)
 
             def gate_present(e):
                 (proj3 / ".done" / "第001章_state.done").write_bytes(b"")
                 code, out = run(proj3, 1, engine=e)
-                return code == 0 and "必需标记数：12" in out and "状态单：required" in out
+                return code == 0 and "必需标记数：4" in out and "状态单：required" in out
             results += check_engines("check-done：state 标记齐 + last_committed≥N → exit0", True, gate_present)
 
-            # 条目4：无 _state.json → 口径不变（12 项），向后兼容
+            # 条目4：无 _state.json → 口径不变（3 项），向后兼容
             proj4 = tmp_path / "p_state_legacy"
             proj4.mkdir()
             empty_done(proj4, 1, BASE)
@@ -801,8 +793,8 @@ def _run(results: list[bool]) -> int:
 
             def legacy_ok(e):
                 code, out = run(proj4, 1, engine=e)
-                return code == 0 and "必需标记数：11" in out and "状态单：skipped" in out
-            results += check_engines("check-done：无 _state.json → 维持 11 项（向后兼容）", True, legacy_ok)
+                return code == 0 and "必需标记数：3" in out and "状态单：skipped" in out
+            results += check_engines("check-done：无 _state.json → 维持 3 项（向后兼容）", True, legacy_ok)
 
             # 跨引擎互通：py 写派生 → ps1 必须能校验（逐字一致）
             if PS_RUNNER:
@@ -1243,9 +1235,9 @@ def _run(results: list[bool]) -> int:
 
         def _auto_check(e):
             c, o = _run_copy(_cfgd, p_auto, e)
-            return (c == 0 and "必需标记数：11" in o
+            return (c == 0 and "必需标记数：3" in o
                     and "状态单：skipped（auto_when_state_file=false" in o)
-        results += check_engines("[修复] auto_when_state_file=false → 双引擎同判 11 项（单源双消费）", True, _auto_check)
+        results += check_engines("[v10.1] auto_when_state_file=false → 双引擎同判 3 项（单源双消费）", True, _auto_check)
 
     except Exception as exc:  # noqa: BLE001
         results.append(case("[段:审计修复回归补测] 段内 setup/断言异常（登记 FAIL，后续段继续）", True, False,

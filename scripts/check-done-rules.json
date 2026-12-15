@@ -1,16 +1,8 @@
 {
  "base_marks": [
   "wordcount",
-  "bible",
-  "summary",
-  "gates",
-  "constraints",
-  "logic_causal",
-  "review",
-  "quality",
-  "coherence",
-  "rhythm",
-  "merge"
+  "memory",
+  "review"
  ],
  "body_globs": [
   "正文/第{nnn}章_*.txt",
@@ -32,7 +24,7 @@
   ]
  },
  "state_mark": {
-  "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（新增架构=12 项必需、10 倍数章 13 项；无 state 文件的存量项目维持 11 项、10 倍数章 12 项，向后兼容）。",
+  "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（v10.1 标记合并：base=wordcount/memory/review，含 state 共 4 项必需、10 倍数章 5 项；无 state 文件的存量项目 3 项、10 倍数章 4 项）。映射：bible+summary→memory；gates/constraints/logic_causal/review/quality/coherence/rhythm/merge→review。",
   "name": "state",
   "auto_when_state_file": true,
   "state_file": "记忆系统/_state.json",

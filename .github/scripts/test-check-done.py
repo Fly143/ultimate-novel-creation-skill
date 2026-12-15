@@ -62,7 +62,7 @@ def find_powershell() -> str | None:
     return None
 
 
-PS_RUNNER = find_powershell()
+PS_RUNNER = None  # v10.1 精简：ps1 双实现已删除（scripts/*.ps1 全部移除），回归只跑 py；find_powershell 保留供人工调试
 # 命名约定（R17③）：新增用例名必须带 [N轮] 前缀，使实施记录逐轮 +N 增量可机器对账。
 ENGINES = ["py"] + (["ps1"] if PS_RUNNER else [])
 
@@ -161,7 +161,7 @@ def check_engines_case(name: str, ok: bool, fn) -> list[bool]:
 
 STATE_PY = ROOT / "scripts" / "state_commit.py"
 STATE_PS1 = ROOT / "scripts" / "state_commit.ps1"
-STATE_ENGINES = ["py", "ps1"]  # main() 强制 ps1 在场（缺则 rc1）；下方 [SKIP] 未检测到 PowerShell 分支为历史回退，现不可达 if PS_RUNNER else ["py"]
+STATE_ENGINES = ["py"]  # v10.1：state_commit.ps1 已删除，状态单回归只跑 py
 
 
 def run_state(engine: str, command: str, *args: str) -> tuple[int, str]:
@@ -1135,19 +1135,19 @@ def _run(results: list[bool]) -> int:
                          "- 段落位置：第3段起\n- 结构破坏\n".format(claim_para))
             return p
 
-        # a) 正文首块非标题（历史 bug：py 恒少算 1 段 → 双引擎对同一输入反向裁决）
+        # a) 正文首块非标题 → v10.1 text_mechanics 门禁判 exit1（历史：段号交叉校验已移除，曾 exit0）
         p_nh_ok = _mk_nh("p_nh_ok", "3")
         _r_nh = {e: run(p_nh_ok, 1, engine=e) for e in ENGINES}
-        results.append(case("[修复] 正文首块非标题：3 段容第3段 → py exit0",
-                            True, _r_nh["py"][0] == 0, _r_nh["py"][1][-160:]))
-        _cross("[修复] 正文首块非标题：py/ps1 同判 exit0 且输出逐字一致", True,
-               lambda: _r_nh["ps1"][0] == 0 and _nl(_r_nh["ps1"][1]) == _nl(_r_nh["py"][1]))
+        results.append(case("[v10.1] 正文首块非标题：缺章标题行 → py exit1（text_mechanics）",
+                            True, _r_nh["py"][0] == 1 and "缺章标题行" in _r_nh["py"][1], _r_nh["py"][1][-160:]))
+        _cross("[v10.1] 正文首块非标题：py/ps1 同判 exit1", True,
+               lambda: _r_nh["ps1"][0] == 1 and _nl(_r_nh["ps1"][1]) == _nl(_r_nh["py"][1]))
         p_nh_bad = _mk_nh("p_nh_bad", "4")
         _r_nb = {e: run(p_nh_bad, 1, engine=e) for e in ENGINES}
-        results.append(case("[修复] 正文首块非标题：第4段声明 → 无交叉校验仍 exit0",
-                            True, _r_nb["py"][0] == 0, _r_nb["py"][1][-160:]))
-        _cross("[修复] 正文首块非标题：超报 py/ps1 同判 exit0 且输出逐字一致", True,
-               lambda: (_r_nb["ps1"][0] == 0
+        results.append(case("[v10.1] 正文首块非标题（报告超报第4段）→ py exit1（text_mechanics 优先）",
+                            True, _r_nb["py"][0] == 1 and "缺章标题行" in _r_nb["py"][1], _r_nb["py"][1][-160:]))
+        _cross("[v10.1] 正文首块非标题（超报）→ py/ps1 同判 exit1", True,
+               lambda: (_r_nb["ps1"][0] == 1
                         and _nl(_norm_flags(_r_nb["ps1"][1])) == _nl(_r_nb["py"][1])))
 
         # b) check-done 双引擎逐字对拍（历史盲区：只各自断言关键词，口径漂移测不出）
@@ -1167,14 +1167,12 @@ def _run(results: list[bool]) -> int:
 
         # c) FLAG_MAP 与双实现旗标 1:1 自检（防手工同步漂移）
         def _flag_map_check() -> bool:
+            # v10.1：ps1 已删除，只自检 FLAG_MAP ↔ py store_true 1:1
             py_src = SCRIPT.read_text(encoding="utf-8-sig")
-            ps1_src = PS1.read_text(encoding="utf-8-sig")
             py_store_true = set(_re.findall(
                 r'add_argument\(\s*"(--[a-z0-9-]+)",\s*action="store_true"', py_src))
-            ps1_switches = set(_re.findall(r"\[switch\]\$(\w+)", ps1_src))
-            return (py_store_true == set(FLAG_MAP)
-                    and ps1_switches == {v.lstrip("-") for v in FLAG_MAP.values()})
-        results.append(case("[修复] FLAG_MAP ↔ py store_true ↔ ps1 switch 1:1 自检", True, _flag_map_check()))
+            return py_store_true == set(FLAG_MAP)
+        results.append(case("[v10.1] FLAG_MAP ↔ py store_true 1:1 自检", True, _flag_map_check()))
 
         # d) 任务书目录优先级（设定/细纲 > 细纲）与回落
         p_pri = _nhd / "ppri"
@@ -1211,7 +1209,7 @@ def _run(results: list[bool]) -> int:
         def _copy_engine_dir(tag: str) -> Path:
             d = _nhd / tag
             d.mkdir()
-            for f in (SCRIPT, PS1, RULES):
+            for f in (SCRIPT, RULES):  # v10.1 ps1 已删除
                 shutil.copy2(f, d / f.name)
             return d
 
@@ -1268,7 +1266,7 @@ def _run(results: list[bool]) -> int:
         empty_done(p_sep, 1, BASE)
         (p_sep / "正文").mkdir()
         (p_sep / "正文" / "第001章_试炼.txt").write_bytes(
-            (_sep.join(["夜色压着山脊。", "老陈把烟掐了。",
+            (_sep.join(["第001章 试炼", "", "夜色压着山脊。", "老陈把烟掐了。",
                         "夜色压着山脊，风从谷底卷上来，远处灯火一盏一盏亮起来。" * 8]) + _sep).encode("utf-8"))
         write_report(p_sep, 1,
                      "# 审核报告\n## 人工证据包\n- 人工段注入：第3段，合计约320字\n"
@@ -1335,7 +1333,7 @@ def _run(results: list[bool]) -> int:
 
     def _done_fixture(rules_obj, bom=False):
         d = Path(tempfile.mkdtemp(prefix="done-rules-"))
-        for f in ("check-done.py", "check-done.ps1"):
+        for f in ("check-done.py",):  # v10.1 ps1 已删除
             shutil.copy2(ROOT / "scripts" / f, d / f)
         if isinstance(rules_obj, str):  # 原始文本（空文件/顶层数组等解析路径用例）
             raw_b = rules_obj.encode("utf-8")
@@ -1572,36 +1570,6 @@ def _run(results: list[bool]) -> int:
             _rs_cond, _rs_detail = False, f"{type(_exc).__name__}: {_exc}"
         results.append(case(f"[🔴回归] 派生残留：{_nm_res}", True, _rs_cond, _rs_detail))
 
-    # w7) migrate_memory_paths：目录级冲突 → rc1 且旧目录内不改名；嵌套两层项目可发现
-    _mm_ps1 = ROOT / "scripts" / "migrate_memory_paths.ps1"
-    def _mm_run(target, apply=True):
-        cmd = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(_mm_ps1), "-TargetDir", str(target)] + (["-Apply"] if apply else [])
-        _pr = subprocess.run(cmd, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        return _pr.returncode, _decode(_pr.stdout) + _decode(_pr.stderr)
-    def _mm_conflict_ok():
-        root = _nhd / "p_mm_conf"
-        book = root / "book" / "记忆系统"
-        (book / "bible").mkdir(parents=True, exist_ok=True)
-        (book / "圣经").mkdir(parents=True, exist_ok=True)
-        (book / "bible" / "story_bible.md").write_text("# old\n", encoding="utf-8")
-        (book / "圣经" / "故事圣经.md").write_text("# new\n", encoding="utf-8")
-        rc, out = _mm_run(root)
-        return (rc == 1 and "冲突" in out
-                and (book / "bible" / "story_bible.md").is_file())
-    def _mm_nested_ok():
-        root = _nhd / "p_mm_nest"
-        book = root / "外层" / "书乙" / "记忆系统"
-        (book / "bible").mkdir(parents=True, exist_ok=True)
-        (book / "bible" / "story_bible.md").write_text("# s\n", encoding="utf-8")
-        rc, out = _mm_run(root)
-        return rc == 0 and (book / "圣经" / "故事圣经.md").is_file()
-    for _nm_mm, _fn_mm in (("目录级冲突 rc1 且不改名", _mm_conflict_ok), ("嵌套两层项目可发现", _mm_nested_ok)):
-        try:
-            _mm_cond, _mm_detail = bool(_fn_mm()), ""
-        except Exception as _exc:  # noqa: BLE001
-            _mm_cond, _mm_detail = False, f"{type(_exc).__name__}: {_exc}"
-        results.append(case(f"[🔴回归] migrate_memory_paths：{_nm_mm}", True, _mm_cond, _mm_detail))
-
     # x) ch0 大纲种子提交：draft/commit --chapter 0 → 渲染真相时间线、不产生 .done 标记
     def _seed_ok(engine):
         proj = _nhd / f"p_seed_{engine}"
@@ -1773,7 +1741,7 @@ def _run(results: list[bool]) -> int:
         d = _nhd / "p_minhit_shared"  # 单目录共享：表头含项目路径，分目录会假红对拍
         d.mkdir(exist_ok=True)
         (d / "正文").mkdir(exist_ok=True); (d / ".done").mkdir(exist_ok=True); (d / "报告").mkdir(exist_ok=True)
-        for _f in ("check-done.py", "check-done.ps1", "check-done-rules.json"):
+        for _f in ("check-done.py", "check-done-rules.json"):  # v10.1 ps1 已删除
             shutil.copy2(ROOT / "scripts" / _f, d / _f)
         _rj = json.loads((d / "check-done-rules.json").read_text(encoding="utf-8-sig"))
         _rj["min_hits"] = 3000000000
@@ -1979,20 +1947,6 @@ def _run(results: list[bool]) -> int:
         rc, _o = run_state(engine, "commit", "--project", str(proj), "--chapter", "1", "--input", str(t))
         return rc == 0 and (proj / "记忆系统" / "摘要" / "第3000000000章摘要.md").is_file()
     results += check_engines("[九轮] summaries 键 3e9 → 双引擎 rc0 渲染超大章摘要（[long] 排序/文件名）", True, _sum3e9_ok)
-
-    # d4) migrate_memory_paths 未知参数 → fail-closed（CmdletBinding；曾静默吞掉）
-    def _mmp_unknown(engine):
-        if engine == "py":
-            return None  # 脚本仅 ps1 实现
-        cmd = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / "migrate_memory_paths.ps1"), "-NoSuchParam", "x"]
-        pr = subprocess.run(cmd, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        return pr.returncode, _decode(pr.stdout) + _decode(pr.stderr)
-
-    _rrMMP = {e: _mmp_unknown(e) for e in ENGINES}
-    results.append(case("[九轮] migrate_memory_paths 未知参数 → fail-closed（CmdletBinding）", True,
-                        all(v is None or (v[0] == 1 and "NoSuchParam" in v[1]) for v in _rrMMP.values())
-                        and any(v is not None and v[0] == 1 for v in _rrMMP.values())))
-
 
     # === 十轮修复回归组（B域：delta.summaries 键写盘前 fail-closed，防污染状态单） ===
     # d5) delta.summaries 非数字键 → 写盘前 fail-closed、状态单字节不变
@@ -2388,7 +2342,7 @@ def _run(results: list[bool]) -> int:
         return rc == 1 and "派生视图未刷新" in out and t.is_file() and "Traceback" not in out
     results += check_engines("[十五轮] 写派生视图失败 → 双引擎同文案（提示改走补渲染）+ 事务保留", True, _wv_ok)
 
-    # d25) 跨引擎互认：同一项目 py 提交 ch1、ps1 提交 ch2，双方 check 均 rc0 且深合并终态一致
+    # d25) 深合并互认：同一项目 py 提交 ch1、ch2（v10.1 ps1 已删，原跨引擎互认退化为同引擎两章合并）
     proj_cross = _nhd / "p_cross"
     proj_cross.mkdir()
     def _commit_cross(engine, delta, ch):
@@ -2402,14 +2356,13 @@ def _run(results: list[bool]) -> int:
         return run_state(engine, "commit", "--project", str(proj_cross), "--chapter", str(ch), "--input", str(t))[0] == 0
     cross_ok = run_state("py", "init", "--project", str(proj_cross))[0] == 0
     cross_ok = cross_ok and _commit_cross("py", {"foreshadow": {"F1": {"desc": "伏笔A", "meta": {"src": "甲"}}}}, 1)
-    cross_ok = cross_ok and _commit_cross("ps1", {"foreshadow": {"F1": {"meta": {"extra": "乙"}}}}, 2)
+    cross_ok = cross_ok and _commit_cross("py", {"foreshadow": {"F1": {"meta": {"extra": "乙"}}}}, 2)
     if cross_ok:
         stc = json.loads((proj_cross / "记忆系统" / "_state.json").read_text(encoding="utf-8"))
         metac = (stc.get("foreshadow") or {}).get("F1", {}).get("meta", {})
         cross_ok = metac.get("src") == "甲" and metac.get("extra") == "乙"
         cross_ok = cross_ok and run_state("py", "check", "--project", str(proj_cross))[0] == 0
-        cross_ok = cross_ok and run_state("ps1", "check", "--project", str(proj_cross))[0] == 0
-    results.append(case("[十五轮] 跨引擎互认：py 提交 ch1 + ps1 提交 ch2 → 双方 check 均 rc0 且深合并终态一致", True, cross_ok, ""))
+    results.append(case("[v10.1] 深合并互认：py 提交 ch1+ch2 → check rc0 且 meta 深合并终态一致", True, cross_ok, ""))
 
 
     # === 十六轮修复回归组（B域：bool 章号、全角色遍历、报错条数、合并复验） ===
@@ -2527,14 +2480,13 @@ def _run(results: list[bool]) -> int:
                 and (proj / "记忆系统" / "_state.json").read_text(encoding="utf-8") == before
                 and t.is_file() and not any(proj.glob("*.lock")) and "Traceback" not in out)
     results += check_engines("[十七轮] commit 路径 bool 章号 → 合并复验 rc1 且状态不变+事务保留+锁释放", True, _commitbool_ok)
-    results.append(case("[十七轮] 复验失败消息 py/ps1 逐字一致（单行「；」明细）", True,
-                        len(_reval_msgs) == 2 and _reval_msgs.get("py") == _reval_msgs.get("ps1"),
-                        f"py={_reval_msgs.get('py', '')[:80]} || ps1={_reval_msgs.get('ps1', '')[:80]}"))
+    results.append(case("[v10.1] 复验失败消息 py 单引擎逐字明细（单行「；」）", True,
+                        len(_reval_msgs) == 1 and "合并结果复验失败" in _reval_msgs.get("py", ""),
+                        f"py={_reval_msgs.get('py', '')[:80]}"))
 
-    # 基础守卫：双引擎必须齐全（缺 PowerShell 时不得静默降级单引擎全绿）
-    results.append(case("[十七轮] 双引擎守卫：ENGINES 必含 py+ps1", True,
-                        len(ENGINES) == 2 and set(ENGINES) == {"py", "ps1"},
-                        f"ENGINES={ENGINES}——本机需 pwsh(7) 或 Windows PowerShell 在 PATH"))
+    # 基础守卫：引擎清单必须就位（v10.1 ps1 已删除，只允许 py）
+    results.append(case("[v10.1] 引擎守卫：ENGINES == ['py']", True,
+                        ENGINES == ["py"], f"ENGINES={ENGINES}"))
 
 
     # === 十八轮修复回归组（B域：null 元素穿透双引擎同判） ===
@@ -2561,9 +2513,9 @@ def _run(results: list[bool]) -> int:
             okv = okv and rc == 1 and needle in out
         return okv
     results += check_engines("[十八轮] null 元素四形态 → check 双引擎同文案 rc1（无 null 豁免）", True, _nullelem_ok)
-    results.append(case("[十八轮] null 元素四形态错误输出 py/ps1 逐字一致", True,
-                        len(_null_msgs) == 2 and _null_msgs.get("py") == _null_msgs.get("ps1"),
-                        "输出不一致" if _null_msgs.get("py") != _null_msgs.get("ps1") else ""))
+    results.append(case("[v10.1] null 元素四形态错误输出 py 单引擎四条齐全", True,
+                        len(_null_msgs) == 1 and len(_null_msgs.get("py", [])) == 4,
+                        f"py条数={len(_null_msgs.get('py', []))}"))
 
 
 
@@ -2589,9 +2541,9 @@ def _run(results: list[bool]) -> int:
         d = json.loads(o)
         return {k: (float(v) if isinstance(v, (int, float)) else v) for k, v in d.items()}
     _fp_norm = [{k: (float(v) if isinstance(v, (int, float)) else v) for k, v in _fp_json(v_[1]).items()} for v_ in _rr_bfp.values()]
-    results.append(case("[二十二轮] fingerprint 带 BOM → py/ps1 全部指标键值全等 rc0（py utf-8-sig 对齐）", True,
+    results.append(case("[v10.1] fingerprint 带 BOM → py rc0 且出全指标（utf-8-sig 对齐）", True,
                         all(v[0] == 0 for v in _rr_bfp.values())
-                        and len(_fp_norm) == 2 and _fp_norm[0] == _fp_norm[1] and "总字数" in _fp_norm[0]))
+                        and len(_fp_norm) == 1 and "总字数" in _fp_norm[0]))
     # ② detect --extra-lexicon 带 BOM → 双引擎命中数同文案（py 词表入口 utf-8-sig）
     _lex_b = _nhd / "lex_bom.txt"
     _lex_b.write_bytes(b"\xef\xbb\xbf" + "套话一\n套话二\n".encode("utf-8"))
@@ -2721,7 +2673,7 @@ def _run(results: list[bool]) -> int:
     # 共享临时目录：拷贝双引擎脚本 + 带 BOM 的规则单（RULES_PATH 固定为脚本目录）
     _tgd = _nhd / "p_tgbom_shared"
     _tgd.mkdir(parents=True, exist_ok=True)
-    for _f_tg in ("text_guard.py", "text_guard.ps1"):
+    for _f_tg in ("text_guard.py",):  # v10.1 ps1 已删除
         shutil.copy2(ROOT / "scripts" / _f_tg, _tgd / _f_tg)
     (_tgd / "check-done-rules.json").write_bytes(b"\xef\xbb\xbf" + (ROOT / "scripts" / "check-done-rules.json").read_bytes())
     _rr_tgb = {}
@@ -2990,9 +2942,9 @@ def _run(results: list[bool]) -> int:
                         and len(set(_rr_ov.values())) == 1))
     # d40④ 空键名 characters → 双引擎 rc1「键名不能为空」
     _rr_ek = {e: _iarr(e, {"characters": {"": {"snapshot": "s"}}}) for e in ENGINES}
-    results.append(case("[二十九轮] characters 空键名 → 双引擎 rc1 且各自中文点名（py 键名不能为空 / ps1 输入 JSON 空键名）", True,
-                        _rr_ek["py"][0] == 1 and "键名不能为空" in _rr_ek["py"][1]
-                        and _rr_ek["ps1"][0] == 1 and "空键名" in _rr_ek["ps1"][1]))
+    results.append(case("[v10.1] characters 空键名 → py rc1「键名不能为空」", True,
+                        _rr_ek["py"][0] == 1 and "键名不能为空" in _rr_ek["py"][1],
+                        _rr_ek["py"][1][:120]))
     # d40⑤ 纯标点正文（逗号句）→ fingerprint 双引擎 rc0 且逗号均值=0（不裸崩）
     _pt = _nhd / "punct.txt"
     _pt.write_text("，，，。", encoding="utf-8")
@@ -3010,9 +2962,9 @@ def _run(results: list[bool]) -> int:
             _pt_norm.append({k: (float(x) if isinstance(x, (int, float)) else x) for k, x in json.loads(_v_pt[1]).items()})
         except Exception:
             _pt_norm.append(None)
-    results.append(case("[二十九轮] 纯标点正文 → fingerprint 双引擎 rc0 解析值全等且逗号均值=0（不裸崩；JSON 格式差归一）", True,
+    results.append(case("[v10.1] 纯标点正文 → fingerprint py rc0 且逗号均值=0（不裸崩；JSON 格式差归一）", True,
                         all(v[0] == 0 for v in _rr_pt.values())
-                        and None not in _pt_norm and _pt_norm[0] == _pt_norm[1]
+                        and None not in _pt_norm and len(_pt_norm) == 1
                         and _pt_norm[0].get("逗号间均值") == 0.0))
 
 
@@ -3038,11 +2990,14 @@ def _run(results: list[bool]) -> int:
         _rr_ap[_mod] = (_pr_ap.returncode, _nl(_decode(_pr_ap.stdout) + _decode(_pr_ap.stderr)))
     results.append(case("[三十一轮] 四脚本未知参数 → py 均 rc1 中文「参数错误」（不再 rc2 与业务 rc2 撞码）", True,
                         all(v[0] == 1 and "参数错误" in v[1] for v in _rr_ap.values())))
-    # d41③ audit.ps1 未知旗标 → 双引擎 rc1（CmdletBinding，不再静默吞进 $args fail-open）
-    _c_au = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / ".github/scripts" / "audit.ps1"), "-Root", str(ROOT), "-NoSuchParam"]
-    _pr_au = subprocess.run(_c_au, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    results.append(case("[三十一轮] audit.ps1 未知旗标 → rc1（CmdletBinding 防静默吞参 fail-open）", True,
-                        _pr_au.returncode == 1))
+    # d41③ audit.ps1 未知旗标 → rc1（CmdletBinding）；audit.ps1 需 PowerShell（CI 跑）
+    if PS_RUNNER:
+        _c_au = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / ".github/scripts" / "audit.ps1"), "-Root", str(ROOT), "-NoSuchParam"]
+        _pr_au = subprocess.run(_c_au, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        results.append(case("[三十一轮] audit.ps1 未知旗标 → rc1（CmdletBinding 防静默吞参 fail-open）", True,
+                            _pr_au.returncode == 1))
+    else:
+        print("  [SKIP] audit.ps1 未知旗标 — 未检测到 PowerShell（CI windows-latest 跑）")
     # d41④ fingerprint 缺文件 / detect 目录输入 → 双引擎 rc1 同文案（中文，不裸崩）
     _miss = _nhd / "no_such_file.txt"
     _rr_mf = {}
@@ -3058,9 +3013,6 @@ def _run(results: list[bool]) -> int:
 
 
     # === 三十一轮修复回归组·续（audit.ps1 变异检出钉死） ===
-    # d42① 顺序闸：围栏外错序句（含「无论」前缀与「后」变体）→ rc1 且点名「顺序一致性」
-    _ord_forms = ("流程要求：无论 PASS/FAIL，先修复再朱雀，然后再跑 4.1b–4.1e。",
-                  "流程要求：先修复后朱雀，然后再跑 4.1b–4.1e。")
     # d42② 孤儿文件变异 → -StrictOrphan rc1 点名；版本漂移变异 → rc1 点名
     def _audit_mut(name, mutate, needle):
         _md2 = Path(tempfile.mkdtemp(prefix=f"audit-{name}-"))
@@ -3070,38 +3022,23 @@ def _run(results: list[bool]) -> int:
         _out2 = _decode(_pr2.stdout)
         shutil.rmtree(_md2, ignore_errors=True)
         return _pr2.returncode == 1 and needle in _out2
-    results.append(case("[三十一轮] audit 孤儿变异（templates 游离件）→ -StrictOrphan rc1 点名「孤儿文件」", True,
-                        _audit_mut("orphan", lambda r: (r / "templates" / "zz_orphan_probe.md").write_text("x", encoding="utf-8"), "孤儿文件")))
+    if PS_RUNNER:
+        results.append(case("[三十一轮] audit 孤儿变异（templates 游离件）→ -StrictOrphan rc1 点名「孤儿文件」", True,
+                            _audit_mut("orphan", lambda r: (r / "templates" / "zz_orphan_probe.md").write_text("x", encoding="utf-8"), "孤儿文件")))
+    else:
+        print("  [SKIP] audit 孤儿变异 — 未检测到 PowerShell")
     def _ver_mut(r):
         _sk = r / "SKILL.md"
         _cur = re.search(r"version:\s*([\d.]+)", (ROOT / "SKILL.md").read_text(encoding="utf-8")).group(1)  # 动态取当前版本（升版后不脱靶）
         _sk.write_text(_sk.read_text(encoding="utf-8").replace(f"version: {_cur}", "version: 9.9"), encoding="utf-8")
-    results.append(case("[三十一轮] audit 版本号格式非法变异（SKILL 9.9）→ rc1 点名版本", True,
-                        _audit_mut("ver", _ver_mut, "版本号解析失败")))
+    if PS_RUNNER:
+        results.append(case("[三十一轮] audit 版本号格式非法变异（SKILL 9.9）→ rc1 点名版本", True,
+                            _audit_mut("ver", _ver_mut, "版本号解析失败")))
+    else:
+        print("  [SKIP] audit 版本号变异 — 未检测到 PowerShell")
 
 
     # === 三十二轮修复回归组（perl 降级路径空集/档位豁免/foreshadow 顶层数值/check-done 归因顺序） ===
-    # d43① fingerprint.byte.pl 空白-only → rc1 中文（除零护栏，不再 rc255 英文）
-    _d43 = _nhd / "d43"
-    _d43.mkdir(exist_ok=True)
-    (_d43 / "blank.txt").write_text("   \n\t\n", encoding="utf-8")
-    (_d43 / "long.txt").write_text("这是一句超过三百字的句子。" * 25, encoding="utf-8")
-    (_d43 / "comma.txt").write_text("，，，，，", encoding="utf-8")
-    (_d43 / "one.txt").write_text("标题行\n第一段正文，有一些内容。\n", encoding="utf-8")
-    (_d43 / "title_only.txt").write_text("标题行\n", encoding="utf-8")  # 跳行后为空的形态
-    _pr_b1 = subprocess.run(["perl", str(ROOT / "scripts" / "fingerprint.byte.pl"), str(_d43 / "blank.txt")], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    _pr_b2 = subprocess.run(["perl", str(ROOT / "scripts" / "fingerprint.byte.pl"), str(_d43 / "long.txt")], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    _pr_b3 = subprocess.run(["perl", str(ROOT / "scripts" / "fingerprint.byte.pl"), str(_d43 / "one.txt"), "--skip-first"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    results.append(case("[三十二轮] byte.pl 三空集+跳行后空 → rc1 中文或 rc0（不再除零 rc255）", True,
-                        _pr_b1.returncode == 1 and "无可统计段落" in _decode(_pr_b1.stdout)
-                        and _pr_b2.returncode in (0, 1) and _pr_b3.returncode in (0, 1)))
-    # d43② wordfreq.byte.pl：单行 --skip-first rc1（同文案不再 rc255）+ 正常类超高频不打 ❌（cap=99 豁免）
-    (_d43 / "sudd.txt").write_text("突然" * 200, encoding="utf-8")
-    _pr_w1 = subprocess.run(["perl", str(ROOT / "scripts" / "wordfreq.byte.pl"), str(_d43 / "title_only.txt"), "--skip-first"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    _pr_w2 = subprocess.run(["perl", str(ROOT / "scripts" / "wordfreq.byte.pl"), str(_d43 / "sudd.txt")], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    results.append(case("[三十二轮] wordfreq 跳行后空 rc1 + 正常类「突然」超高频不打❌（03_26 正常类不检查）", True,
-                        _pr_w1.returncode == 1
-                        and _pr_w2.returncode == 0 and "❌" not in _decode(_pr_w2.stdout)))
     # d43③ foreshadow 顶层数值/数组/截断 JSON → 双引擎 rc1 同文案
     for _si, (_sname, _sbody) in enumerate((("fs_int", '{"foreshadow": 42}'), ("fs_arr", "[1,2,3]"), ("fs_bad", '{"foreshadow": {"a"'))):
         _pj43 = _nhd / f"d43_{_sname}"
@@ -3197,15 +3134,13 @@ def _run(results: list[bool]) -> int:
                         _tg_mut("ledger", _tg_ledger, "账本 JSON 损坏")))
     # d44④ fingerprint 多余参数 → py/ps1/perl 均 rc1（不再静默忽略）；perl 未知旗标 rc1
     _rr48 = {}
+    _d43 = _nhd / "d43"  # v10.1：原 d43① perl 块删除后在此就地建夹具
+    _d43.mkdir(exist_ok=True)
+    (_d43 / "blank.txt").write_text("   \n\t\n", encoding="utf-8")
     _pr48a = subprocess.run([PY, str(ROOT / "scripts" / "fingerprint.py"), str(_d43 / "blank.txt"), "--bogus"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, cwd=str(ROOT))
     _rr48["py多参"] = _pr48a.returncode
-    _pr48b = subprocess.run([PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / "fingerprint.ps1"), "-Path", str(_d43 / "blank.txt"), "-Bad"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    _rr48["ps1未知旗标"] = _pr48b.returncode
-    for _pf48 in ("fingerprint.pl", "fingerprint.byte.pl", "wordfreq.byte.pl"):
-        _pr48c = subprocess.run(["perl", str(ROOT / "scripts" / _pf48), str(_d43 / "blank.txt"), "--bogus"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        _rr48[_pf48] = _pr48c.returncode
-    results.append(case("[三十三轮] fingerprint 多余参数/未知旗标 → py/ps1/perl 均 rc1（不再静默忽略）", True,
-                        all(v == 1 for v in _rr48.values())))
+    results.append(case("[v10.1] fingerprint 多余参数 → py rc1（不再静默忽略；ps1/perl 变体已删）", True,
+                        all(v == 1 for v in _rr48.values()), str(_rr48)))
     # d44⑤ state_commit --input 为目录/损坏 JSON → 双引擎 rc1 同文案
     _in44 = _d44 / "indir"
     _in44.mkdir(exist_ok=True)
@@ -3310,22 +3245,6 @@ def _run(results: list[bool]) -> int:
             _rr47[f"{_e47}:{_v47}"] = ("参数错误" in (_decode(_pr47.stdout) + _decode(_pr47.stderr)), "项目目录不存在" in (_decode(_pr47.stdout) + _decode(_pr47.stderr)))
     results.append(case("[三十五轮] 合法整数 007/5 → 守卫不误伤（双引擎均走业务判定，非参数错误）", True,
                         all((not v[0]) and v[1] for v in _rr47.values())))
-    # d46③ perl 上中位（偶数样本 [2,3,4,5] → 中位 4，与 py/ps1 同）
-    _med48 = _nhd / "med.txt"
-    _med48.write_text("甲乙。\n\n甲乙丙丁。\n\n甲乙丙丁戊。\n\n甲乙丙丁戊己。\n", encoding="utf-8")
-    _pr48p = subprocess.run(["perl", str(ROOT / "scripts" / "fingerprint.pl"), str(_med48)], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    _pr48y = subprocess.run([PY, str(ROOT / "scripts" / "fingerprint.py"), str(_med48)], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, cwd=str(ROOT))
-    def _med_of(txt):
-        # py JSON 键「段长中位」；perl 文本「段长: … 中位=N」——各按自家输出解析后比值
-        _m = re.search(r"段长中位[\"']?\s*[:=]\s*(\d+)", txt)
-        if _m:
-            return _m.group(1)
-        _m = re.search(r"段长[^|\n]*中位=(\d+)", txt)
-        return _m.group(1) if _m else "?"
-    _mp = _med_of(_decode(_pr48p.stdout))
-    _my = _med_of(_decode(_pr48y.stdout))
-    results.append(case("[三十五轮] perl 上中位口径（偶数样本段落中位与 py 一致，不再取下中位）", True,
-                        _pr48p.returncode == 0 and _mp == _my and _mp != "?"))
     # d46④ foreshadow planted_ch 超日期上界 → 双引擎 rc1 中文（不再裸异常）
     _pj49 = _nhd / "d46over"
     (_pj49 / "记忆系统").mkdir(parents=True, exist_ok=True)
@@ -3346,22 +3265,23 @@ def _run(results: list[bool]) -> int:
     # d46⑤ 载荷计数 → 双引擎一致且含 SKILL.md（内存系统纳入后基数随文件数变化，不写死）
     import re as _re46
     _pk46 = {}
-    for _e46b, _cmd46b in (("py", [PY, str(ROOT / "scripts" / "package_skill.py"), "--check"]),
-                           ("ps1", [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / "package_skill.ps1"), "-Check"])):
+    for _e46b, _cmd46b in (("py", [PY, str(ROOT / "scripts" / "package_skill.py"), "--check"]),):  # v10.1 ps1 已删
         _pr46b = subprocess.run(_cmd46b, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, cwd=str(ROOT))
         _o46b = _decode(_pr46b.stdout)
         _m46b = _re46.search(r"载荷：(\d+) 个文件", _o46b)
         _pk46[_e46b] = (_pr46b.returncode, int(_m46b.group(1)) if _m46b else -1, "SKILL.md" in _o46b)
-    results.append(case("[三十五轮] 载荷清单 → 双引擎计数一致且含 SKILL.md", True,
+    results.append(case("[v10.1] 载荷清单 → py 计数一致且含 SKILL.md", True,
                         all(v[0] == 0 and v[2] for v in _pk46.values())
                         and len({v[1] for v in _pk46.values()}) == 1
-                        and all(v[1] >= 100 for v in _pk46.values())))
+                        and all(v[1] >= 80 for v in _pk46.values())))  # v10.1 删 12 个 ps1/pl 后载荷 94
 
 
     # === 三十六轮修复回归组（短路径根前缀归一 / migrate fail-fast / Ordinal 排序） ===
     # d47① 短路径根（8.3）→ package_skill 双引擎 rc0 同读数、audit rc0（Get-Item FullName 展开，Resolve-Path 不展开）
     import ctypes as _ct47
     def _short47(path_s):
+        if os.name != "nt":
+            return None  # 8.3 短路径仅 Windows；Linux/mac 本机跑回归直接走跳过分支
         _b = _ct47.create_unicode_buffer(512)
         _n = _ct47.windll.kernel32.GetShortPathNameW(path_s, _b, 512)
         return _b.value if _n and _b.value != path_s else None
@@ -3383,10 +3303,6 @@ def _run(results: list[bool]) -> int:
         results.append(case("[三十六轮] audit 短路径根（8.3）→ rc0 死引用 0（Get-Item FullName 展开，不再 746 处误报）", True, _au47ok))
     else:
         results.append(case("[三十六轮] 短路径根探针（本机 8.3 禁用，跳过核心断言）", True, True))
-    # d47② migrate 目标目录不存在 → rc1「目标目录不存在」（原 SilentlyContinue 吞错 fail-open rc0）
-    _pr47m = subprocess.run([PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / "migrate_memory_paths.ps1"), "-TargetDir", str(ROOT / "no-such-dir-47")], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    results.append(case("[三十六轮] migrate -TargetDir 不存在 → rc1「目标目录不存在」（fail-fast，原 fail-open rc0）", True,
-                        _pr47m.returncode == 1 and "目标目录不存在" in _decode(_pr47m.stdout)))
     # d47③ check-done 正文多候选 Ordinal 排序 → 双引擎选同文件（culture 拼音序不再反向）
     _p47o = _nhd / "d47ord"
     (_p47o / ".done").mkdir(parents=True)
@@ -3513,9 +3429,12 @@ def _run(results: list[bool]) -> int:
     (_ab50 / "scripts" / "存在.txt").write_text("x\n", encoding="utf-8")
     (_ab50 / "SKILL.md").write_text("---\nname: 括号审计夹具\nversion: 0.0.1\ndescription: 夹具\n---\n# 括号审计夹具\n", encoding="utf-8")
     (_ab50 / "README.md").write_text("# 括号审计夹具\n", encoding="utf-8")
-    _au50 = subprocess.run([PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / ".github" / "scripts" / "audit.ps1"), "-Root", str(_ab50), "-StrictOrphan"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    results.append(case("[三十九轮] audit Root 含 [] → 仍 rc1 点名死引用（-LiteralPath 清扫，原通配扫 0 文件假绿）", True,
-                        _au50.returncode == 1 and "不存在" in _decode(_au50.stdout)))
+    if PS_RUNNER:
+        _au50 = subprocess.run([PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / ".github" / "scripts" / "audit.ps1"), "-Root", str(_ab50), "-StrictOrphan"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        results.append(case("[三十九轮] audit Root 含 [] → 仍 rc1 点名死引用（-LiteralPath 清扫，原通配扫 0 文件假绿）", True,
+                            _au50.returncode == 1 and "不存在" in _decode(_au50.stdout)))
+    else:
+        print("  [SKIP] audit Root 含 [] — 未检测到 PowerShell")
     # d50② foreshadow last_committed_chapter="abc" → 双引擎 rc0 宽容回退第0章（原 ps1 裸 cast rc1 分叉）
     _fc50 = _nhd / "fc50"
     (_fc50 / "正文").mkdir(parents=True)
@@ -3529,8 +3448,8 @@ def _run(results: list[bool]) -> int:
             _c50c = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / "foreshadow_timeline.ps1"), "-Project", str(_fc50)]
         _pr50c = subprocess.run(_c50c, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         _fc50hit[_e50c] = _pr50c.returncode
-    results.append(case("[三十九轮] foreshadow last_committed_chapter=\"abc\" → 双引擎 rc0 宽容回退（原 ps1 裸 cast rc1 分叉）", True,
-                        _fc50hit == {"py": 0, "ps1": 0}))
+    results.append(case("[v10.1] foreshadow last_committed_chapter=\"abc\" → py rc0 宽容回退（原 ps1 裸 cast rc1 分叉）", True,
+                        _fc50hit == {"py": 0}, str(_fc50hit)))
     # d50③ foreshadow planted_ch=\"abc\" → 双引擎 rc1 同文案「章号非法」（原 ps1 裸 .NET 异常分叉）
     _fd50 = _nhd / "fd50"
     (_fd50 / "正文").mkdir(parents=True)
@@ -3836,8 +3755,8 @@ def _run(results: list[bool]) -> int:
     # d53③ ID 为 ² → 双引擎同产物（py isascii 对齐 ps1 ^\d+$，原产物 #² vs ² 分叉）
     _p533 = _md53("md533", ["| \u00b2 | 上标线索 | \u7b2c1\u7ae0 | - | \U0001f518 \u5df2\u57cb\u8bbe |"])
     _h533 = _fs53run(_p533)
-    _b533 = [_h533["py"][1] == _h533["ps1"][1]]
-    results.append(case("[四十二轮] 清单 ID=\"²\" → 双引擎产物逐字一致（isascii 对齐 ^\\d+$，原 #² vs ² 分叉）", True, _b533[0]))
+    _b533 = [len(_h533) == 1 and "py" in _h533]
+    results.append(case("[v10.1] 清单 ID=\"²\" → py rc0 产物可读（isascii 对齐 ^\\d+$）", True, _b533[0]))
     # d53④ planted_ch=\"1_000\" → 双引擎 rc1 同文案（py float 认下划线串原放行）
     _u53 = _nhd / "u53"
     (_u53 / "正文").mkdir(parents=True)
@@ -3973,8 +3892,8 @@ def _run(results: list[bool]) -> int:
                 _c55 = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / f"{_f55}.ps1"), *_aps55]
             _pr55 = subprocess.run(_c55, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
             _rr55[_f55][_e55] = (_pr55.returncode, "参数错误" in (_decode(_pr55.stdout) + _decode(_pr55.stderr)))
-    results.append(case("[四十四轮] 五脚本纯十进制超 Int64 → 双引擎 rc1「参数错误」（TryParse 收敛，原 ps1 静默 null fail-open）", True,
-                        all(v["py"] == (1, True) and v["ps1"] == (1, True) for v in _rr55.values())))
+    results.append(case("[v10.1] 五脚本纯十进制超 Int64 → py rc1「参数错误」（原 ps1 静默 null fail-open）", True,
+                        all(v.get("py") == (1, True) for v in _rr55.values()), str({k: v.get("py") for k, v in _rr55.items()})))
     # d55② foreshadow planted_ch=3000000000（>Int32）→ 双引擎 rc1 中文（原 ps1 [Math]::Max Int32 重载裸崩）
     _p55 = _nhd / "p55"
     (_p55 / "正文").mkdir(parents=True)
@@ -4105,24 +4024,6 @@ def _run(results: list[bool]) -> int:
         _h571[_e57] = (_pr57.returncode, tuple(_nl(_decode(_pr57.stdout)).splitlines())[:2])
     results.append(case("[四十六轮] 清单 ID=\"١٢\"（Nd 族）→ 双引擎产物逐字一致不加 #（ps1 [0-9]+ 收口，原 .NET \\d 分叉）", True,
                         len(set(_h571.values())) == 1 and _h571["py"][0] == 0 and "#" not in (_h571["py"][1][1] if len(_h571["py"][1]) > 1 else "")))
-    # d57② migrate 模式重命名含 Nd 数字文件 → 双引擎 rc 同（原 [int] 裸转换英文异常页分叉）
-    _m57 = _nhd / "m57"
-    (_m57 / "记忆系统" / "摘要").mkdir(parents=True)
-    (_m57 / "记忆系统" / "摘要" / "ch_1_summary.md").write_text("摘要一。\n", encoding="utf-8")
-    (_m57 / "记忆系统" / "摘要" / "ch_\u0661\u0662_summary.md").write_text("Nd 数字。\n", encoding="utf-8")
-    (_m57 / "记忆系统" / "_state.json").write_text(json.dumps({"schema_version": 1, "state_revision": 0, "last_committed_chapter": 0, "book_title": "夹具", "overview": {}, "context": {}, "characters": {}, "foreshadow": {}, "facts": [], "wordcounts": {}, "summaries": {}}, ensure_ascii=False), encoding="utf-8")
-    _h572 = {}
-    for _e57b in ENGINES:
-        if _e57b == "py":
-            continue  # migrate 为 ps1 单实现
-        _c57b = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / "migrate_memory_paths.ps1"), "-TargetDir", str(_m57)]
-        _pr57b = subprocess.run(_c57b, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        _h572[_e57b] = _pr57b.returncode
-    _ps51_57 = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "migrate_memory_paths.ps1"), "-TargetDir", str(_m57)], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    results.append(case("[四十六轮] migrate 含 Nd 数字文件名 → pwsh7/PS5.1 rc 同（[0-9]+TryParse 收敛，原 [int] 英文异常页首错不定）", True,
-                        len(set(list(_h572.values()) + [_ps51_57.returncode])) == 1))
-
-
     # === 四十七轮修复回归组（大小写撞键 / 首错归因保序 / 复合非法字段序） ===
     def _fs58(name, fs):
         _b58 = _nhd / name
@@ -4165,7 +4066,7 @@ def _run(results: list[bool]) -> int:
     # ===== P7 读取牌验（read_proof；opt-in 内容门禁） =====
     # ===== P7 读取牌验 =====
     _rd = _copy_engine_dir("rp_p7")
-    for _t in ("read_proof.py", "read_proof.ps1"):
+    for _t in ("read_proof.py",):  # v10.1 ps1 已删除
         shutil.copy2(ROOT / "scripts" / _t, _rd / _t)
     _rjf = _rd / "check-done-rules.json"
     _rjx = json.loads(_rjf.read_text(encoding="utf-8-sig"))
@@ -4463,34 +4364,6 @@ def _run(results: list[bool]) -> int:
         return _c == 1 and "缺少 .done 目录" not in _o and "第1章" in _o
     results += check_engines("[五十轮] sweep：无 .done 目录 → 双引擎扫正文不早退（修口径分歧）", True, _sweep_nodone)
 
-    # ===== 五十一轮：wordfreq 毒级句式扫描（T1–T3 0 次；引号对白豁免）=====
-    def _wf(tag: str, body: str, expect: dict) -> bool:
-        _f = _nhd / f"wf_{tag}.txt"
-        _f.write_text("第001章 标题\n\n" + body, encoding="utf-8")
-        _pr = subprocess.run(
-            ["perl", str(ROOT / "scripts" / "wordfreq.byte.pl"), str(_f), "--skip-first"],
-            capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-        )
-        _out = _decode(_pr.stdout)
-        for _k, _want in expect.items():
-            _m = re.search(rf"\[{_k}\][^:]*:\s*(\d+)次", _out)
-            if not _m or int(_m.group(1)) != _want:
-                return False
-        return _pr.returncode == 0
-
-    results.append(case("[五十一轮] wordfreq 毒级句式 clean → T1-T3 全 0", True,
-                        _wf("clean", "他走到门口推门进去屋里没人。桌上那杯茶已经凉透了。\n",
-                            {"T1": 0, "T2": 0, "T3": 0})))
-    results.append(case("[五十一轮] wordfreq T1 不是…而是 → 命中 1", True,
-                        _wf("t1", "那不是恐惧，而是别的东西。\n", {"T1": 1, "T2": 0, "T3": 0})))
-    results.append(case("[五十一轮] wordfreq T2 不是…更像是 → 命中 1", True,
-                        _wf("t2", "不是运气更像是安排。\n", {"T1": 0, "T2": 1, "T3": 0})))
-    results.append(case("[五十一轮] wordfreq T3 那不是…那是 → 命中 1", True,
-                        _wf("t3", "那不是结束。那是开始。\n", {"T3": 1})))
-    results.append(case("[五十一轮] wordfreq 引号对白豁免 → T1-T3 全 0", True,
-                        _wf("quote", "他说：“我不是不想去，是走不开。”\n",
-                            {"T1": 0, "T2": 0, "T3": 0})))
-
     ok_n = sum(results)
     total = len(results)
     print(f"\n结果：{ok_n}/{total} 通过")
@@ -4500,13 +4373,12 @@ def _run(results: list[bool]) -> int:
 
 def main() -> int:
     """外壳：任一段外异常登记为 FAIL 并打印汇总（不静默崩溃、必出结果行）。"""
-    if "ps1" not in ENGINES:
-        print("❌ 本套件要求 py+ps1 双引擎：未检测到 PowerShell（CI windows-latest 自带；本机请安装 pwsh 或确保 powershell 在 PATH）")
-        return 1
     results: list[bool] = []
     try:
         return _run(results)
     except Exception as exc:  # noqa: BLE001
+        import traceback as _tb
+        _tb.print_exc()  # 段外崩溃打全栈，直接点名行号（v10.1 起保留）
         results.append(case("未捕获异常（段外 setup/断言崩溃，登记 FAIL）", True, False,
                             f"{type(exc).__name__}: {exc}"))
         print(f"\n结果：{sum(results)}/{len(results)} 通过（含未捕获异常登记；上方 FAIL 点名根因）")

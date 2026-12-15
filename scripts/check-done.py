@@ -404,13 +404,14 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
                     body_rel = hits[0].relative_to(project).as_posix()
                     break
             if body_rel is None:
-                errs.append(f"内容门禁 text_mechanics：正文文件缺失（正文/第{nnn}章_*.txt）{suffix}")
-                continue
+                continue  # 正文缺失不归本门禁管（字数/报告/text_digest 各有口径；本门禁只管已有正文的机械项）
             try:
                 body_txt = (project / body_rel).read_text(encoding="utf-8-sig")
             except (OSError, UnicodeDecodeError) as _exc:
                 errs.append(f"内容门禁 text_mechanics：正文读取失败 {body_rel}：{_exc}{suffix}")
                 continue
+            if not body_txt.strip():
+                continue  # 空正文无可判对象（字数/报告另有口径）
             if chk.get("forbid_halfwidth_quote", True) and '"' in body_txt:
                 errs.append(
                     f"内容门禁 text_mechanics：正文含半角双引号 {body_txt.count(chr(34))} 个（{body_rel}）"

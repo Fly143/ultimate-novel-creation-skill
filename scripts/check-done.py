@@ -141,10 +141,8 @@ TASK_ITEM_MARK: str = ""
 
 
 def required_marks(chapter: int) -> list[str]:
-    marks = list(BASE_MARKS)
-    if chapter % 10 == 0:
-        marks.append("innovation")
-    return marks
+    # v10.1：创新深度检查降级为可选（无 innovation 必需标记、无报告文件门禁）
+    return list(BASE_MARKS)
 
 
 def classify_marker(path: Path) -> str:
@@ -762,7 +760,7 @@ def main() -> int:
     chapter_req = "required" if require_chapter else "skipped"
     print(f"【check-done】项目={project} 章节=第{nnn}章")
     print(
-        f"必需标记数：{len(required)}（10 倍数章含 innovation；只认空标记 size=0；"
+        f"必需标记数：{len(required)}（v10.1 无 innovation；只认空标记 size=0；"
         f"chapter={chapter_req}；报告={report_mode}）"
     )
     print(f"已有（空）：{', '.join(present) if present else '（无）'}")

@@ -24,7 +24,7 @@
   ]
  },
  "state_mark": {
-  "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（v10.1 标记合并：base=wordcount/memory/review，含 state 共 4 项必需、10 倍数章 5 项；无 state 文件的存量项目 3 项、10 倍数章 4 项）。映射：bible+summary→memory；gates/constraints/logic_causal/review/quality/coherence/rhythm/merge→review。",
+  "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（v10.1：base=wordcount/memory/review，含 state 共 4 项；10 倍数章不再要求 innovation——创新深度检查降级为可选，无闭环门禁）。映射：bible+summary→memory；gates/constraints/logic_causal/review/quality/coherence/rhythm/merge→review。",
   "name": "state",
   "auto_when_state_file": true,
   "state_file": "记忆系统/_state.json",
@@ -55,14 +55,6 @@
     "enabled": true,
     "every_n": 10,
     "path_template": "记忆系统/阶段/阶段{n}_参数.md",
-    "require_nonempty": true
-   },
-   {
-    "name": "innovation_report",
-    "desc": "创新深度检查报告（02索引·每10章，与 innovation.done 配套）",
-    "enabled": true,
-    "every_n": 10,
-    "path_template": "报告/创新深度检查报告.md",
     "require_nonempty": true
    },
    {

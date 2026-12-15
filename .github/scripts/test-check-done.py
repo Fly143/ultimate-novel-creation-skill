@@ -501,7 +501,7 @@ def _run(results: list[bool]) -> int:
             p5 = tmp_path / "p5"
             empty_done(p5, 10, BASE, with_chapter=False)
             results += check_engines(
-                "ch10 缺 innovation → exit1",
+                "ch10 缺 chapter → exit1（v10.1 innovation 已非必需）",
                 True,
                 lambda e, p=p5: run(p, 10, engine=e)[0] == 1,
             )

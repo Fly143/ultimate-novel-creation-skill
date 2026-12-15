@@ -86,7 +86,7 @@ version: 9.7.0
 **语义边界 / 双验收**：
 - **流水线闭环** = 必需 `.done` 齐 + 状态回执——脚本可验。
 - **写后机械校验达标** = 半角引号=0、章标题行存在、（章号≥2）读取证明含前章正文——以 check-done 输出为准。
-- - **对外汇报硬约定**：回执分列（a）流水线/check-done 结果（b）写后机械校验读数 + 写前红线下发确认；禁止只贴 `.done` 或 exit0 冒充校验通过。
+- **对外汇报硬约定**：回执分列（a）流水线/check-done 结果（b）写后机械校验读数 + 写前红线下发确认；禁止只贴 `.done` 或 exit0 冒充校验通过。
 - 可选客观核验：`python scripts/check-done.py -p "[项目绝对路径]" -c [章节号]`（**必须带 `-p`**，仅 `--chapter` 会报参数错误；规则单源 `scripts/check-done-rules.json`）。内容门禁含 v10.0 两项硬校验：`read_proof.require_prev_body`（章号≥2 读取证明必须含前章正文）与 `text_mechanics`（半角引号=0 / 弯引号配对 / 首行章标题）。判定规则（只认空标记、默认要求 `chapter.done`、报告存在性校验）与旗标口径见 00「客观核验（可选工具）」。**闭环宣称禁带旗标**：`--allow-non-empty`/`-AllowNonEmpty`/`--soft-report`/`--no-chapter-done`。
 
 **任务书要写成脚本能认的格式（`### ` 标题 + `- [ ] …（必落）` 勾选项）**：四段标题必须是 `### ` 行、MUST DO 项必须是含 `（必落）` 的列表项——`【TASK】` 正文横幅会被 `check-done --require-task-sheet` 判 `no-section`；段落集合与格式细则以 `templates/章节任务书模板.md` 为权威（03_06 步骤2.6 构造）。**必落项未勾全 → 本章判未完成，不得写 `.done_chapter`。**

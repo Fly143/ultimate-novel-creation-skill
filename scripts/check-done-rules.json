@@ -118,10 +118,10 @@
     "proof_file": "报告/第{nnn}章_读取证明.json",
     "state_path": "记忆系统/_state.json",
     "state_field": "read_proof_min_chapter",
-    "min_files": 3,
+    "min_files": 2,
     "min_extracts_per_file": 2,
     "min_chars_per_extract": 6,
-    "desc": "读取牌验 P7：写作输入留证（路径+指纹+原文子句交叉核对，未读即写无法连续命中原文；经 scripts/read_proof.py 与 read_proof.ps1 双引擎对拍）；v10.0：章号≥2 强制 reads 含上一章正文（require_prev_body）",
+    "desc": "读取牌验 P7：写作输入留证（路径+指纹+原文子句交叉核对，未读即写无法连续命中原文；经 scripts/read_proof.py 与 read_proof.ps1 双引擎对拍）；v10.0：章号≥2 强制 reads 含上一章正文（require_prev_body）；v10.1 min_files 3→2（减手工 extracts：必含前章正文 + 本章细纲/规划表）",
     "require_prev_body": true
    },
    {

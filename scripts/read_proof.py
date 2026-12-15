@@ -97,7 +97,7 @@ def body_candidates(project: Path, nnn: str, chapter: int) -> list[Path]:
     return out
 
 
-def init_proof(project: Path, nnn: str, chapter: int, reads: list[str], proof_rel: str) -> int:
+def init_proof(project: Path, nnn: str, chapter: int, reads: list[str], proof_rel: str, require_prev_body: bool = False) -> int:
     reads_out = []
     for rel in reads:
         rel = str(rel).strip().strip('"').strip("'")
@@ -114,6 +114,23 @@ def init_proof(project: Path, nnn: str, chapter: int, reads: list[str], proof_re
     if not reads_out:
         _w("❌ 读取证明初始化：--reads 未提供任何档案（至少 3 份输入）")
         return 1
+    # v10.0：章号 ≥2 且未列前章正文时自动补入（--require-prev-body）
+    if require_prev_body and chapter >= 2:
+        prev = chapter - 1
+        already = any(re.search(rf"正文/第0*{prev}章[^/\\]*\.txt$", r["path"]) for r in reads_out)
+        if not already:
+            cands = sorted(project.glob(f"正文/第{prev:03d}章_*.txt")) or sorted(project.glob(f"正文/第{prev}章_*.txt"))
+            if cands:
+                rel = cands[0].relative_to(project).as_posix()
+                reads_out.insert(0, {
+                    "path": rel,
+                    "sha256": sha256_file(cands[0]),
+                    "extracts": [],
+                    "read_at": _dt.datetime.now().astimezone().replace(microsecond=0).isoformat(),
+                })
+                _w(f"ℹ️ 已自动补入上一章正文：{rel}（请填 ≥2 条 extracts）")
+            else:
+                _w(f"⚠️ 章号≥2 但找不到上一章正文（正文/第{prev:03d}章_*.txt）——请确认前章已落盘")
     doc = {
         "chapter": chapter,
         "generated": _dt.datetime.now().astimezone().replace(microsecond=0).isoformat(),
@@ -135,6 +152,7 @@ def verify_proof(
     min_files: int = MIN_FILES,
     min_extracts: int = MIN_EXTRACTS_PER_FILE,
     min_chars: int = MIN_CHARS_PER_EXTRACT,
+    require_prev_body: bool = False,
 ) -> int:
     errs: list[str] = []
     proof_path = project / proof_rel.replace("\\", "/")
@@ -211,6 +229,16 @@ def verify_proof(
     if len(seen_files) < min_files:
         errs.append(f"读取输入仅 {len(seen_files)} 份，低于下限 {min_files}（跨文件≥3）")
 
+    # v10.0 硬门禁：章号 ≥2 必须读上一章正文（跨章逻辑一致性的前提——已观测第2章未读第1章正文导致三处前后矛盾）
+    if require_prev_body and chapter >= 2:
+        prev = chapter - 1
+        pat = re.compile(rf"^[^/\\]*正文/第0*{prev}章[^/\\]*\.txt$")
+        if not any(pat.match(rel) for rel in seen_files):
+            errs.append(
+                f"读取输入缺上一章正文（正文/第{prev:03d}章_*.txt）——章号≥2 必须把前章正文列入 reads 并填 extracts"
+                f"（v10.0 硬门禁：不读前章原文，跨章时间/数字/物品口径必然对不上）"
+            )
+
     # 顺序注记：read_at 晚于正文最终稿 mtime → 疑似事后补证
     bodies = body_candidates(project, nnn, chapter)
     if bodies and ts_items:
@@ -248,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--min-files", type=int, default=MIN_FILES)
     ap.add_argument("--min-extracts", type=int, default=MIN_EXTRACTS_PER_FILE)
     ap.add_argument("--min-chars", type=int, default=MIN_CHARS_PER_EXTRACT)
+    ap.add_argument("--require-prev-body", action="store_true",
+                    help="章号≥2 时强制 reads 含上一章正文（v10.0 硬门禁；--init 时自动补入）")
     args = ap.parse_args(argv)
 
     project = Path(args.project).expanduser().resolve()
@@ -259,12 +289,13 @@ def main(argv: list[str] | None = None) -> int:
     proof_rel = args.proof or default_proof_path(project, nnn, chapter)
     if args.init:
         reads = [s for s in (args.reads or "").split(",")] if args.reads else []
-        return init_proof(project, nnn, chapter, reads, proof_rel)
+        return init_proof(project, nnn, chapter, reads, proof_rel, require_prev_body=args.require_prev_body)
     return verify_proof(
         project, chapter, nnn, proof_rel,
         min_files=args.min_files,
         min_extracts=args.min_extracts,
         min_chars=args.min_chars,
+        require_prev_body=args.require_prev_body,
     )
 
 

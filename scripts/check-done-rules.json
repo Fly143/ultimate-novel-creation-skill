@@ -1,136 +1,146 @@
 {
-  "base_marks": [
-    "wordcount",
-    "bible",
-    "summary",
-    "gates",
-    "constraints",
-    "logic_causal",
-    "review",
-    "quality",
-    "coherence",
-    "rhythm",
-    "merge"
+ "base_marks": [
+  "wordcount",
+  "bible",
+  "summary",
+  "gates",
+  "constraints",
+  "logic_causal",
+  "review",
+  "quality",
+  "coherence",
+  "rhythm",
+  "merge"
+ ],
+ "body_globs": [
+  "正文/第{nnn}章_*.txt",
+  "正文/第{ch}章_*.txt"
+ ],
+ "task_sheet": {
+  "_comment": "章节任务书结构门禁（--require-task-sheet / -RequireTaskSheet）：写后闭环前校验细纲头部任务书；dirs 优先级从左到右（设定/细纲 为仓库实际约定）。",
+  "suffix": "_细纲.md",
+  "required_sections": [
+   "TASK",
+   "GOAL",
+   "MUST DO",
+   "CONTEXT"
   ],
-  "body_globs": [
-    "正文/第{nnn}章_*.txt",
-    "正文/第{ch}章_*.txt"
-  ],
-  "task_sheet": {
-    "_comment": "章节任务书结构门禁（--require-task-sheet / -RequireTaskSheet）：写后闭环前校验细纲头部任务书；dirs 优先级从左到右（设定/细纲 为仓库实际约定）。",
-    "suffix": "_细纲.md",
-    "required_sections": [
-      "TASK",
-      "GOAL",
-      "MUST DO",
-      "CONTEXT"
-    ],
-    "required_item_mark": "（必落）",
-    "dirs": [
-      "设定/细纲",
-      "细纲"
-    ]
-  },
-  "state_mark": {
-    "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（新增架构=12 项必需、10 倍数章 13 项；无 state 文件的存量项目维持 11 项、10 倍数章 12 项，向后兼容）。",
-    "name": "state",
-    "auto_when_state_file": true,
-    "state_file": "记忆系统/_state.json",
-    "require_last_committed": true
-  },
-  "phase_compress": {
-    "_comment": "阶段压缩门禁（P0-4）：10倍数章须存在对应阶段压缩文件 记忆系统/阶段/阶段N_第X-Y章.md",
+  "required_item_mark": "（必落）",
+  "dirs": [
+   "设定/细纲",
+   "细纲"
+  ]
+ },
+ "state_mark": {
+  "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（新增架构=12 项必需、10 倍数章 13 项；无 state 文件的存量项目维持 11 项、10 倍数章 12 项，向后兼容）。",
+  "name": "state",
+  "auto_when_state_file": true,
+  "state_file": "记忆系统/_state.json",
+  "require_last_committed": true
+ },
+ "phase_compress": {
+  "_comment": "阶段压缩门禁（P0-4）：10倍数章须存在对应阶段压缩文件 记忆系统/阶段/阶段N_第X-Y章.md",
+  "enabled": true,
+  "trigger_chapters": "10倍数",
+  "phase_dir": "记忆系统/阶段",
+  "phase_name_template": "阶段{n}_第{start}-{end}章.md",
+  "phase_length": 10
+ },
+ "file_gates": {
+  "_comment": "通用文件门禁（P0-P3）：按频率检查项目文件存在性/非空。trigger=every(每章)/every_n(每N章)；path_template 变量 {nnn}=3位章号 {ch}=章号 {n}=周期序号 {start}/{end}=周期起止章。require_nonempty=true 时文件须有内容（区别于 .done 空标记）。 use_glob=true 时 path_template 按 glob 匹配（任一命中且非空即通过），用于文件名有多种变体的场景。",
+  "gates": [
+   {
+    "name": "archive",
+    "desc": "章节档案（03_26步骤6·每章必写，参数链条唯一输入源）",
     "enabled": true,
-    "trigger_chapters": "10倍数",
-    "phase_dir": "记忆系统/阶段",
-    "phase_name_template": "阶段{n}_第{start}-{end}章.md",
-    "phase_length": 10
-  },
-  "file_gates": {
-    "_comment": "通用文件门禁（P0-P3）：按频率检查项目文件存在性/非空。trigger=every(每章)/every_n(每N章)；path_template 变量 {nnn}=3位章号 {ch}=章号 {n}=周期序号 {start}/{end}=周期起止章。require_nonempty=true 时文件须有内容（区别于 .done 空标记）。 use_glob=true 时 path_template 按 glob 匹配（任一命中且非空即通过），用于文件名有多种变体的场景。",
-    "gates": [
-      {
-        "name": "archive",
-        "desc": "章节档案（03_26步骤6·每章必写，参数链条唯一输入源）",
-        "enabled": true,
-        "every_n": 1,
-        "path_template": "报告/第{nnn}章_章节档案.md",
-        "require_nonempty": true
-      },
-      {
-        "name": "param_compress",
-        "desc": "阶段参数链压缩（03_26步骤5·每10章，输入源=章节档案参数链条）",
-        "enabled": true,
-        "every_n": 10,
-        "path_template": "记忆系统/阶段/阶段{n}_参数.md",
-        "require_nonempty": true
-      },
-      {
-        "name": "innovation_report",
-        "desc": "创新深度检查报告（02索引·每10章，与 innovation.done 配套）",
-        "enabled": true,
-        "every_n": 10,
-        "path_template": "报告/创新深度检查报告.md",
-        "require_nonempty": true
-      },
-      {
-        "name": "volume_compress",
-        "desc": "卷压缩（03_18工作流D2·每50章，最高层级记忆缓存）",
-        "enabled": true,
-        "every_n": 50,
-        "path_template": "记忆系统/卷/卷{n}_第{start}-{end}章.md",
-        "require_nonempty": true
-      },
-      {
-        "name": "volume_param",
-        "desc": "卷参数快照（03_26步骤5·每50章，输入源=5个阶段参数表）",
-        "enabled": true,
-        "every_n": 50,
-        "path_template": "记忆系统/卷/卷{n}_参数.md",
-        "require_nonempty": true
-      },
-      {
-        "name": "summary_content",
-        "desc": "单章摘要内容文件（03_26步骤2产出；.done_summary 只验空标记不验内容，此处补内容级校验）",
-        "enabled": true,
-        "every_n": 1,
-        "path_template": "记忆系统/摘要/第{nnn}章*摘要*.md",
-        "use_glob": true,
-        "require_nonempty": true,
-        "missing_ok": true
-      }
-    ]
-  },
-  "content_checks": {
-    "_comment": "内容级门禁（P4-P5）：每章校验内容一致性，区别于 file_gates 的存在性校验。text_digest=正文 sha256 与 .story/text-digests.json 记录比对（防改稿未刷指纹）；require_when_state=true 时新架构项目（存在 _state.json）缺账本即硬红（旧架构项目无 state 文件维持 skip）；state_consistency=调用 state_commit check 校验派生件与 _state.json 逐字一致（防手改派生件）；read_proof=P7 读取牌验（opt-in：仅 _state.json 声明 read_proof_min_chapter 且章号≥其值时生效；新项目由 state_commit init 默认写入 1；校验 报告/第{NNN}章_读取证明.json 的输入路径+指纹+原文子句交叉命中）。",
-    "checks": [
-      {
-        "name": "text_digest",
-        "enabled": true,
-        "every_n": 1,
-        "digest_file": ".story/text-digests.json",
-        "require_when_state": true,
-        "desc": "正文指纹一致性（03_26 五·文本指纹；防修复轮改稿后未重跑 digest；新架构项目缺账本即红）"
-      },
-      {
-        "name": "state_consistency",
-        "enabled": true,
-        "every_n": 1,
-        "require_state_file": true,
-        "desc": "派生件与 _state.json 逐字一致（state_commit check；防手改派生圣经/摘要/上下文）"
-      },
-      {
-        "name": "read_proof",
-        "enabled": true,
-        "every_n": 1,
-        "proof_file": "报告/第{nnn}章_读取证明.json",
-        "state_path": "记忆系统/_state.json",
-        "state_field": "read_proof_min_chapter",
-        "min_files": 3,
-        "min_extracts_per_file": 2,
-        "min_chars_per_extract": 6,
-        "desc": "读取牌验 P7：写作输入留证（路径+指纹+原文子句交叉核对，未读即写无法连续命中原文；经 scripts/read_proof.py 与 read_proof.ps1 双引擎对拍）"
-      }
-    ]
-  }
+    "every_n": 1,
+    "path_template": "报告/第{nnn}章_章节档案.md",
+    "require_nonempty": true
+   },
+   {
+    "name": "param_compress",
+    "desc": "阶段参数链压缩（03_26步骤5·每10章，输入源=章节档案参数链条）",
+    "enabled": true,
+    "every_n": 10,
+    "path_template": "记忆系统/阶段/阶段{n}_参数.md",
+    "require_nonempty": true
+   },
+   {
+    "name": "innovation_report",
+    "desc": "创新深度检查报告（02索引·每10章，与 innovation.done 配套）",
+    "enabled": true,
+    "every_n": 10,
+    "path_template": "报告/创新深度检查报告.md",
+    "require_nonempty": true
+   },
+   {
+    "name": "volume_compress",
+    "desc": "卷压缩（03_18工作流D2·每50章，最高层级记忆缓存）",
+    "enabled": true,
+    "every_n": 50,
+    "path_template": "记忆系统/卷/卷{n}_第{start}-{end}章.md",
+    "require_nonempty": true
+   },
+   {
+    "name": "volume_param",
+    "desc": "卷参数快照（03_26步骤5·每50章，输入源=5个阶段参数表）",
+    "enabled": true,
+    "every_n": 50,
+    "path_template": "记忆系统/卷/卷{n}_参数.md",
+    "require_nonempty": true
+   },
+   {
+    "name": "summary_content",
+    "desc": "单章摘要内容文件（03_26步骤2产出；.done_summary 只验空标记不验内容，此处补内容级校验）",
+    "enabled": true,
+    "every_n": 1,
+    "path_template": "记忆系统/摘要/第{nnn}章*摘要*.md",
+    "use_glob": true,
+    "require_nonempty": true,
+    "missing_ok": true
+   }
+  ]
+ },
+ "content_checks": {
+  "_comment": "内容级门禁（P4-P5）：每章校验内容一致性，区别于 file_gates 的存在性校验。text_digest=正文 sha256 与 .story/text-digests.json 记录比对（防改稿未刷指纹）；require_when_state=true 时新架构项目（存在 _state.json）缺账本即硬红（旧架构项目无 state 文件维持 skip）；state_consistency=调用 state_commit check 校验派生件与 _state.json 逐字一致（防手改派生件）；read_proof=P7 读取牌验（opt-in：仅 _state.json 声明 read_proof_min_chapter 且章号≥其值时生效；新项目由 state_commit init 默认写入 1；校验 报告/第{NNN}章_读取证明.json 的输入路径+指纹+原文子句交叉命中）。；text_mechanics=v10.0 机械硬门禁（半角引号/弯引号配对/章标题行），双引擎同口径。",
+  "checks": [
+   {
+    "name": "text_digest",
+    "enabled": true,
+    "every_n": 1,
+    "digest_file": ".story/text-digests.json",
+    "require_when_state": true,
+    "desc": "正文指纹一致性（03_26 五·文本指纹；防修复轮改稿后未重跑 digest；新架构项目缺账本即红）"
+   },
+   {
+    "name": "state_consistency",
+    "enabled": true,
+    "every_n": 1,
+    "require_state_file": true,
+    "desc": "派生件与 _state.json 逐字一致（state_commit check；防手改派生圣经/摘要/上下文）"
+   },
+   {
+    "name": "read_proof",
+    "enabled": true,
+    "every_n": 1,
+    "proof_file": "报告/第{nnn}章_读取证明.json",
+    "state_path": "记忆系统/_state.json",
+    "state_field": "read_proof_min_chapter",
+    "min_files": 3,
+    "min_extracts_per_file": 2,
+    "min_chars_per_extract": 6,
+    "desc": "读取牌验 P7：写作输入留证（路径+指纹+原文子句交叉核对，未读即写无法连续命中原文；经 scripts/read_proof.py 与 read_proof.ps1 双引擎对拍）；v10.0：章号≥2 强制 reads 含上一章正文（require_prev_body）",
+    "require_prev_body": true
+   },
+   {
+    "name": "text_mechanics",
+    "enabled": true,
+    "every_n": 1,
+    "forbid_halfwidth_quote": true,
+    "check_quote_pairing": true,
+    "require_title_line": true,
+    "desc": "v10.0 机械硬门禁：半角双引号=0、弯引号“”配对相等、正文首行为「第NNN章 标题」（客观可验，替代已废止的文风统计 4.1b/4.1c）"
+   }
+  ]
+ }
 }

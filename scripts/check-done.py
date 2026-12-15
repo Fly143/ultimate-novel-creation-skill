@@ -395,6 +395,43 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
             except Exception as exc:
                 errs.append(f"内容门禁 state_consistency：调用失败 {exc}{suffix}")
 
+        elif name == "text_mechanics":
+            # v10.0 机械硬门禁：半角引号=0 + 弯引号方向配对 + 章标题行（客观可验，替代已废止的文风统计）
+            body_rel = None
+            for pat in (f"正文/第{nnn}章_*.txt", f"正文/第{chapter}章_*.txt"):
+                hits = sorted(project.glob(pat))
+                if hits:
+                    body_rel = hits[0].relative_to(project).as_posix()
+                    break
+            if body_rel is None:
+                errs.append(f"内容门禁 text_mechanics：正文文件缺失（正文/第{nnn}章_*.txt）{suffix}")
+                continue
+            try:
+                body_txt = (project / body_rel).read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeDecodeError) as _exc:
+                errs.append(f"内容门禁 text_mechanics：正文读取失败 {body_rel}：{_exc}{suffix}")
+                continue
+            if chk.get("forbid_halfwidth_quote", True) and '"' in body_txt:
+                errs.append(
+                    f"内容门禁 text_mechanics：正文含半角双引号 {body_txt.count(chr(34))} 个（{body_rel}）"
+                    f"——保存后必检：成对替换为中文弯引号后重跑 digest{suffix}"
+                )
+            if chk.get("check_quote_pairing", True):
+                _open = body_txt.count(chr(0x201C))
+                _close = body_txt.count(chr(0x201D))
+                if _open != _close:
+                    errs.append(
+                        f"内容门禁 text_mechanics：弯引号方向配对不平（“={_open} ”={_close}，{body_rel}）"
+                        f"——逐行平差改正后重跑 digest{suffix}"
+                    )
+            if chk.get("require_title_line", True):
+                _first = next((ln.strip() for ln in body_txt.splitlines() if ln.strip()), "")
+                if not re.match(r"^第\s*\d+\s*章", _first):
+                    errs.append(
+                        f"内容门禁 text_mechanics：正文首行缺章标题行（实得「{_first[:20]}」，{body_rel}）"
+                        f"——正文仅允许「标题行 + 正文」，首行须为「第NNN章 标题」{suffix}"
+                    )
+
         elif name == "read_proof":
             # P7 读取牌验（opt-in）：项目 _state.json 声明 read_proof_min_chapter 起生效；无字段/无 state 文件 → 跳过（存量项目与最小用例不受影响）
             sp = project / str(chk.get("state_path", "记忆系统/_state.json"))
@@ -423,7 +460,8 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
                      "--proof", _rel,
                      "--min-files", str(int(chk.get("min_files", 3))),
                      "--min-extracts", str(int(chk.get("min_extracts_per_file", 2))),
-                     "--min-chars", str(int(chk.get("min_chars_per_extract", 6)))],
+                     "--min-chars", str(int(chk.get("min_chars_per_extract", 6)))]
+                    + (["--require-prev-body"] if chk.get("require_prev_body") else []),
                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
                 )
                 if _r2.returncode != 0:

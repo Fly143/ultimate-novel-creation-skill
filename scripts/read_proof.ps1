@@ -7,7 +7,8 @@ param(
     [string]$Reads = "",
     [int]$MinFiles = 3,
     [int]$MinExtracts = 2,
-    [int]$MinChars = 6
+    [int]$MinChars = 6,
+    [switch]$RequirePrevBody
 )
 
 $ErrorActionPreference = "Stop"
@@ -107,6 +108,25 @@ if ($Init) {
     if ($arr.Count -lt 1) {
         Write-Line "❌ 读取证明初始化：--reads 未提供任何档案（至少 3 份输入）"
         exit 1
+    }
+    if ($RequirePrevBody -and $Chapter -ge 2) {
+        $prev = $Chapter - 1
+        $prevNnn = "{0:D3}" -f $prev
+        $already = $false
+        foreach ($r0 in $arr) { if ("$($r0.path)" -match ("^.*正文/第0*" + $prev + "章[^/]*\.txt$")) { $already = $true } }
+        if (-not $already) {
+            $pat1 = Join-Path (Join-Path $ProjectRoot '正文') ("第" + $prevNnn + "章_*.txt")
+            $pat2 = Join-Path (Join-Path $ProjectRoot '正文') ("第" + $prev + "章_*.txt")
+            $cand = @(Get-Item -Path $pat1 -ErrorAction SilentlyContinue) + @(Get-Item -Path $pat2 -ErrorAction SilentlyContinue)
+            $cand = @($cand | Where-Object { $_.PSIsContainer -eq $false })
+            if ($cand.Count -gt 0) {
+                $rel = '正文/' + $cand[0].Name
+                $arr = @([pscustomobject]@{ path = $rel; sha256 = (Get-Sha $cand[0].FullName); extracts = @(); read_at = (Get-Date).ToString("yyyy-MM-dd'T'HH:mm:ss") }) + $arr
+                Write-Line ("ℹ️ 已自动补入上一章正文：" + $rel + "（请填 ≥2 条 extracts）")
+            } else {
+                Write-Line ("⚠️ 章号≥2 但找不到上一章正文（正文/第" + $prevNnn + "章_*.txt）——请确认前章已落盘")
+            }
+        }
     }
     $doc = [pscustomobject]@{
         chapter  = $Chapter
@@ -213,6 +233,16 @@ for ($r = 0; $r -lt $readList.Count; $r++) {
 
 if ($seen.Count -lt $MinFiles) {
     $errs += "读取输入仅 $($seen.Count) 份，低于下限 $MinFiles（跨文件≥3）"
+}
+
+if ($RequirePrevBody -and $Chapter -ge 2) {
+    $prevCh = $Chapter - 1
+    $prevNnn2 = "{0:D3}" -f $prevCh
+    $hitPrev = $false
+    foreach ($rf in $seen) { if ("$rf" -match ("^.*正文/第0*" + $prevCh + "章[^/]*\.txt$")) { $hitPrev = $true } }
+    if (-not $hitPrev) {
+        $errs += ("读取输入缺上一章正文（正文/第" + $prevNnn2 + "章_*.txt）——章号≥2 必须把前章正文列入 reads 并填 extracts（v10.0 硬门禁：不读前章原文，跨章时间/数字/物品口径必然对不上）")
+    }
 }
 
 $bodies = @(Get-BodyCandidates $ProjectRoot $Nnn $Chapter)

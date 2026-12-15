@@ -572,6 +572,52 @@ function Test-ContentChecks {
                 $errs += ('内容门禁 state_consistency：state_commit check 未通过（{0}）{1}' -f $tail.Trim(), $suffix)
             }
         }
+        elseif ($name -eq 'text_mechanics') {
+            # v10.0 机械硬门禁：半角引号=0 + 弯引号方向配对 + 章标题行（客观可验，替代已废止的文风统计）
+            $bodyRel = $null
+            foreach ($pat in @(('第' + $nnn + '章_*.txt'), ('第' + "$Ch" + '章_*.txt'))) {
+                $hits = @(Get-ChildItem -Path (Join-Path $ProjectRoot ('正文' + [string][char]92)) -Filter $pat -File -ErrorAction SilentlyContinue | Sort-Object Name)
+                if ($hits.Count -gt 0) { $bodyRel = '正文/' + $hits[0].Name; break }
+            }
+            if ($null -eq $bodyRel) {
+                $errs += ('内容门禁 text_mechanics：正文文件缺失（正文/第{0}章_*.txt）{1}' -f $nnn, $suffix)
+                continue
+            }
+            $bpath = Join-Path $ProjectRoot ($bodyRel -replace '/', [string][char]92)
+            try { $btxt = [System.IO.File]::ReadAllText($bpath, (New-Object System.Text.UTF8Encoding($true))) } catch { $btxt = $null }
+            if ($null -eq $btxt) {
+                $errs += ('内容门禁 text_mechanics：正文读取失败 {0}{1}' -f $bodyRel, $suffix)
+                continue
+            }
+            $forbidHalf = $true
+            if ($null -ne $chk.PSObject.Properties['ForbidHalfwidthQuote']) { $forbidHalf = [bool]$chk.ForbidHalfwidthQuote }
+            if ($forbidHalf) {
+                $halfN = [regex]::Matches($btxt, '"').Count
+                if ($halfN -gt 0) {
+                    $errs += ('内容门禁 text_mechanics：正文含半角双引号 {0} 个（{1}）——保存后必检：成对替换为中文弯引号后重跑 digest{2}' -f $halfN, $bodyRel, $suffix)
+                }
+            }
+            $chkPair = $true
+            if ($null -ne $chk.PSObject.Properties['CheckQuotePairing']) { $chkPair = [bool]$chk.CheckQuotePairing }
+            if ($chkPair) {
+                $op = [regex]::Matches($btxt, [string][char]0x201C).Count
+                $cl = [regex]::Matches($btxt, [string][char]0x201D).Count
+                if ($op -ne $cl) {
+                    $errs += ('内容门禁 text_mechanics：弯引号方向配对不平（“={0} ”={1}，{2}）——逐行平差改正后重跑 digest{3}' -f $op, $cl, $bodyRel, $suffix)
+                }
+            }
+            $needTitle = $true
+            if ($null -ne $chk.PSObject.Properties['RequireTitleLine']) { $needTitle = [bool]$chk.RequireTitleLine }
+            if ($needTitle) {
+                $first = ''
+                foreach ($ln in ($btxt -split "`r?`n")) { if ($ln.Trim() -ne '') { $first = $ln.Trim(); break } }
+                if ($first -notmatch '^第\s*\d+\s*章') {
+                    $shown = $first
+                    if ($shown.Length -gt 20) { $shown = $shown.Substring(0, 20) }
+                    $errs += ('内容门禁 text_mechanics：正文首行缺章标题行（实得「{0}」，{1}）——正文仅允许「标题行 + 正文」，首行须为「第NNN章 标题」{2}' -f $shown, $bodyRel, $suffix)
+                }
+            }
+        }
         elseif ($name -eq 'read_proof') {
             $spPath = Join-Path $ProjectRoot ([string]$chk.state_path)
             $mval = $null
@@ -597,7 +643,9 @@ function Test-ContentChecks {
                 $errs += ('内容门禁 read_proof：缺校验工具 {0}{1}' -f $rp, $suffix)
                 continue
             }
-            $out2 = & $rp -Project $ProjectPath -Chapter $Ch -Proof $rel 2>&1 | Out-String
+            $rpArgs = @('-Project', $ProjectPath, '-Chapter', "$Ch", '-Proof', $rel)
+            if ($chk.require_prev_body) { $rpArgs += '-RequirePrevBody' }
+            $out2 = & $rp @rpArgs 2>&1 | Out-String
             if ($LASTEXITCODE -ne 0) {
                 $line2 = ($out2 -split "`r?`n" | Where-Object { $_.Trim() -ne '' -and $_.Trim().StartsWith([char]0xFF1D) } | Select-Object -First 1)
                 if (-not $line2) { $line2 = (($out2 -split "`r?`n" | Where-Object { $_.Trim() -ne '' } | Select-Object -First 1)) }

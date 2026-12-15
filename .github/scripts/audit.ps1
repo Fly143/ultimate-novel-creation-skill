@@ -6,7 +6,7 @@
 #   -StrictOrphan : 孤儿判定收紧为「必须存在指向该资产路径的引用」（默认关闭，便于渐进收紧）
 #   -LintTerm     : 额外检查裸英文术语 volume/phase/stage/summary（仅警告，不阻断）
 #   -LintLineRef  : 额外检查「第N行」式行号引用（仅警告，不阻断；仅定位文档结构的语境——区间行号/结构词后 10 字内/*.md 后 15 字内，裸「第N行」不告警）
-#   -LintOrder    : 额外检查写后顺序权威（先客观检测 4.1b–4.1c 后修复）与语义边界（默认开启可单独关：-LintOrder:$false）
+#   -LintOrder    : 额外检查写后口径锚点（v10.1：写前红线 + 写后机械校验；默认开启可单独关：-LintOrder:$false）
 # 发现问题输出清单并 exit 1（CI 失败）；全部通过 exit 0。
 # 已知限制：参数绑定错误（未知旗标/bool 裸传）在脚本体执行前抛出，本文件的 OutputEncoding 修复来不及生效——
 #   PS5.1 -File 下该类错误文案经 git-bash 捕获可能乱码（rc1 语义不变，仅文案）；如需准确文案看绑定错误的参数名。
@@ -241,15 +241,16 @@ if($LintLineRef){
 
 # ---------- ⑦ 写后顺序与客观检测门禁一致性（防多文件再次漂移）----------
 
-# 顺序权威 = modules/03_26_功能模块.md 步骤4（先客观检测 4.1b–4.1c → 再修复）。
+# 口径权威 = modules/03_26_功能模块.md 步骤4（v10.1：写前红线提醒 + 写后机械校验；文风统计已废止）。
 # 正向锚点用正则（允许「先/均先/无论…先」等同义表述）；错序检测看本行+上一行豁免窗。
 if($LintOrder){
+  # v10.1：文风统计（4.1b/4.1c 先跑后修）已废止 → 锚点改为「写前红线 + 写后机械校验」双锚
   $orderFiles = @(
-    @{ Path='modules/03_26_功能模块.md'; Re='(先|均先).{0,8}(执行|做|跑)?.{0,4}4\.1b' },
-    @{ Path='modules/00_强制执行协议.md'; Re='(先|均先).{0,6}(跑|执行)?.{0,4}客观检测|顺序唯一权威|先\s*4\.1b' },
-    @{ Path='SKILL.md'; Re='(先|均先).{0,6}(跑|执行)?.{0,4}客观检测|先\s*4\.1b' },
-    @{ Path='system_prompt.md'; Re='(先|均先|无论).{0,8}(跑|执行)?.{0,6}(客观检测|朱雀)|先\s*4\.1b|无论 PASS/FAIL，先' },
-    @{ Path='README.md'; Re='(先|均先).{0,6}(跑|写)?.{0,6}(4\.1b|客观检测)' }
+    @{ Path='modules/03_26_功能模块.md'; Re='写前红线' },
+    @{ Path='modules/00_强制执行协议.md'; Re='写前红线|写后机械校验' },
+    @{ Path='SKILL.md'; Re='写前红线|机械硬门禁' },
+    @{ Path='system_prompt.md'; Re='写前红线|机械硬门禁' },
+    @{ Path='README.md'; Re='写前红线|机械硬门禁|机械校验' }
   )
   foreach($spec in $orderFiles){
     $fp = Join-Path $Root $spec.Path
@@ -259,34 +260,8 @@ if($LintOrder){
     }
     $text = [System.IO.File]::ReadAllText($fp, $enc)
     if(-not [regex]::IsMatch($text, $spec.Re)){
-      $errors += "顺序一致性：$($spec.Path) 缺少「先客观检测/先 4.1b」正向锚点（正则：$($spec.Re)）"
+      $errors += "口径一致性：$($spec.Path) 缺少「写前红线/写后机械校验」锚点（正则：$($spec.Re)）"
     }
-  }
-  # 禁止把错误顺序写成必做（本行或上一行出现豁免词则放行）
-  $wrongOrderRe = '(先修复再(朱雀|客观检测|4\.1b)|先修复后(朱雀|客观检测)|修复后(再)?(朱雀|客观检测|4\.1b)|修复\s*→\s*(朱雀|4\.1b)|修复\s*→\s*\.done_zhuque)'
-  $allowRe = '(禁止|不得|禁写|勿写|错误顺序|互斥|不要写成|不要写|禁止写成|不得写成|禁止把|不得把|严禁|非必做|非强制|勿|已移除|已停用)'
-  $orderHits = @()
-  Get-ChildItem -Recurse -File -LiteralPath $Root -Filter *.md | ForEach-Object {
-    $rel = $_.FullName.Substring($Root.Length+1) -replace '\\','/'
-    if($rel -like '.github/*'){ return }
-    $lines = [System.IO.File]::ReadAllLines($_.FullName, $enc)
-    $inFence = $false
-    for($i=0;$i -lt $lines.Count;$i++){
-      $ln = $lines[$i]
-      if($ln -match '^\s*(```|~~~)'){ $inFence = -not $inFence; continue }
-      if($inFence){ continue }
-      if($ln -match $wrongOrderRe){
-        $prev = ''
-        if($i -gt 0){ $prev = $lines[$i-1] }
-        if(($ln -notmatch $allowRe) -and ($prev -notmatch $allowRe)){
-          $orderHits += "$rel :$($i+1) 疑似写成「先修复后检测」必做顺序"
-        }
-      }
-    }
-  }
-  if($orderHits.Count){
-    $errors += "顺序一致性：发现 $($orderHits.Count) 处错误写后顺序表述："
-    $orderHits | Select-Object -Unique | ForEach-Object { $errors += "  $_" }
   }
   # 语义边界：权威文件应区分「流水线闭环(.done)」与「客观检测达标(脚本读数)」
   $semanticFiles = @('README.md','modules/00_强制执行协议.md','modules/03_26_功能模块.md','SKILL.md','system_prompt.md')

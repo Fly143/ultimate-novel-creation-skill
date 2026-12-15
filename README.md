@@ -97,7 +97,7 @@ v9.6.0 写后流水线要点（本节为用户向说明摘要；agent 执行权�
    - 「继续/下一章」前置闸门：先查上一章 `.done`，不齐先补缺。  
    - 每章结束必须输出【第NNN章状态】回执。  
    - **语义边界**：`.done` 齐只表示流水线闭环；机械校验达标以 check-done 输出为准（文风统计已废止）。  
-   - **客观核验**：可选运行 `scripts/check-done.ps1` 或 `scripts/check-done.py`（规则单源 `scripts/check-done-rules.json`；按项目目录+章节号核验；章号兼容 `第NNN章`/`第N章`；**只认空标记 size=0，非空判无效**；**默认要求 `chapter.done`**；报告存在性校验；`--no-chapter-done`/`-NoChapterDone` 仅限中途检查，不得用于闭环宣称）。**`--allow-non-empty`/`-AllowNonEmpty` 闭环宣称禁止。** 维护者回归：`python .github/scripts/test-check-done.py`。
+   - **客观核验**：可选运行 `scripts/check-done.py`（规则单源 `scripts/check-done-rules.json`；按项目目录+章节号核验；章号兼容 `第NNN章`/`第N章`；**只认空标记 size=0，非空判无效**；**默认要求 `chapter.done`**；报告存在性校验；`--no-chapter-done`/`-NoChapterDone` 仅限中途检查，不得用于闭环宣称）。**`--allow-non-empty`/`-AllowNonEmpty` 闭环宣称禁止。** 维护者回归：`python .github/scripts/test-check-done.py`。
 
 3. **双验收口径（必读，防把闭环当成过关）**：
 
@@ -272,14 +272,13 @@ v9.6.0 写后流水线要点（本节为用户向说明摘要；agent 执行权�
 ├── references/           # 14+3 个精选写作参考（含 rulesets/ 规则集子目录）
 ├── templates/            # 19+3 个输出模板（含 constraints/ 约束模板子目录；含章节任务书模板）
 ├── scripts/              # 12 类脚本（py + ps1 双实现，perl 为降级路径）
-│   ├── 指纹/词频          fingerprint.*、wordfreq.byte.pl（v10.0 起仅显式去AI化按需运行；fingerprint 兼作字数计数）
-│   ├── 闭环核验          check-done.py|.ps1 + 规则单源 check-done-rules.json
-│   ├── 状态单            state_commit.py|.ps1（init/draft/commit/check/migrate）+ state_render.py
-│   ├── 手改保护          text_guard.py|.ps1（digest/verify/verify-all，账本 .story/text-digests.json）
-│   ├── AI 味启发式        detect_ai_text.py|.ps1 + ai-tells.txt（不门禁）
-│   ├── 伏笔时间线        foreshadow_timeline.py|.ps1（派生件，禁手改）
-│   ├── 发布包            package_skill.py|.ps1（--check 校验；确定性 zip 仅 py 产出）
-│   └── 旧项目迁移        migrate_memory_paths.ps1（单实现；预览默认，-Apply 才动手）
+│   ├── 指纹/字数          fingerprint.py（字数/单元计数；分布统计已废止，pl/ps1 变体已删）
+│   ├── 闭环核验          check-done.py + 规则单源 check-done-rules.json
+│   ├── 状态单            state_commit.py（init/draft/commit/check/migrate）+ state_render.py
+│   ├── 手改保护          text_guard.py（digest/verify/verify-all，账本 .story/text-digests.json）
+│   ├── AI 味启发式        detect_ai_text.py + ai-tells.txt（不门禁，仅显式去AI化时跑）
+│   ├── 伏笔时间线        foreshadow_timeline.py（派生件，禁手改）
+│   └── 发布包            package_skill.py（--check 校验；确定性 zip）
 ├── .github/              # 仅 CI：workflows/audit.yml + scripts/audit.ps1 + scripts/test-check-done.py
 └── memory-system/        # 记忆系统模板（skill 内只读，中英对照见 SKILL.md）
     ├── bible/            # 故事圣经 → 故事圣经/人物弧线/剧情时间线/伏笔清单/角色数据库

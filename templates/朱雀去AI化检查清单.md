@@ -7,7 +7,7 @@
 - [ ] 按段落独立检测（朱雀 API `is_merge=false`），记录每个高风险段落的**具体原因**
 - [ ] 统计全文 AI 率区间，确定优化策略（见下表）
 - [ ] 运行 `scripts/fingerprint.py` 获取句长方差/段长/对话占比等客观指标
-- [ ] 运行 `scripts/wordfreq.byte.pl` 获取 AI 味词密度
+- [ ] 人工点数：禁词与毒级句式（词表见 03_26 4.1c；脚本已删）
 
 > **⚠️ 下表仅为「AI创作特征」残留量的参考分档，不是流水线闭环验收。**  
 > **检测口径（v10.0）**：例行写后**不跑**任何文风统计——禁词/毒句式为写前提醒（随任务书下发）。本清单仅在用户显式要求「去AI化/朱雀」时按需执行；未执行即不得宣称「去AI化完成」。
@@ -87,7 +87,7 @@
 ### 四、验证阶段
 
 - [ ] 改写后重跑 `scripts/fingerprint.py`，指标落入真人区间（或落入缓冲带：方差≥90、占比仅差1-2个百分点）即放行，勿为凑边缘值反复改
-- [ ] 改写后重跑 `scripts/wordfreq.byte.pl`，无 ❌ 超标
+- [ ] 改写后人工复查禁词/毒句式已清零
 - [ ] 通读改动段落，确认无碎句堆砌/干瘪空洞/语义断裂
 - [ ] 安全边际：AI率比目标值低5%（要求≤15% → 控制在≤10%）（**仅参考分档**）
 - [ ] **毒级句式 0 次**：叙述层无「不是A而是B」家族（T1–T3）；「与其说/带着/他知道」≤1
@@ -109,7 +109,7 @@
 > - 逐项检查（二）→ 修复子代理/主代理改写时的参考依据
 > - 验证阶段（四）→ 03_26 步骤4.3 修复后二次审核
 > - 毒级句式/改写规则见 `references/高级写作技巧-整合版.md` 铁律五与 `references/朱雀AIGC检测对策.md` Gate B
-> - **`.done` 客观核验**：`scripts/check-done.ps1` / `scripts/check-done.py`（规则单源 `scripts/check-done-rules.json`；只认空标记 size=0，非空无效；默认要求 `chapter.done`；报告存在性校验；禁止使用 `--allow-non-empty`/`-AllowNonEmpty`/`--no-chapter-done` 做闭环宣称）
+> - **`.done` 客观核验**：`scripts/check-done.py`（规则单源 `scripts/check-done-rules.json`；只认空标记 size=0，非空无效；默认要求 `chapter.done`；报告存在性校验；禁止使用 `--allow-non-empty`/`-AllowNonEmpty`/`--no-chapter-done` 做闭环宣称）
 
 ---
 

@@ -58,7 +58,7 @@
 6. 4.4 报告合并写 `.done_merge` → 新架构 `state_commit commit` 写 `.done_state`（03_26 五·状态提交，两步不可漏之二；总流程步骤4 尾，与 03_26 同序）→ 必需 `.done` 全齐（含 `merge`；新架构含 `state` 共 12 项，10 倍数章 13 项）→（按需）周期检查 → `.done_chapter`
 7. 输出 **【第NNN章状态】回执**
 
-**漏步自愈**：缺任一必需 `.done` → 禁止称完成、禁止写 N+1，自动补缺。delegate 失败时降级自审仍必须做事实清单逐条回文核对（每条✅贴正文原句）。可选 `scripts/check-done.ps1` / `scripts/check-done.py` 做客观 `.done` 核验（规则单源 `scripts/check-done-rules.json`；**只认空标记，非空无效**；**默认要求 chapter.done**；报告存在性校验）。**禁止**携带 `--allow-non-empty`/`-AllowNonEmpty`/`--no-chapter-done`。
+**漏步自愈**：缺任一必需 `.done` → 禁止称完成、禁止写 N+1，自动补缺。delegate 失败时降级自审仍必须做事实清单逐条回文核对（每条✅贴正文原句）。可选 `scripts/check-done.py` 做客观 `.done` 核验（规则单源 `scripts/check-done-rules.json`；**只认空标记，非空无效**；**默认要求 chapter.done**；报告存在性校验）。**禁止**携带 `--allow-non-empty`/`-AllowNonEmpty`/`--no-chapter-done`。
 **检测口径（v10.0 极简）**：写后只认机械硬门禁（半角引号=0 / 章标题行 / 章号≥2 读取证明含前章正文）；句长分布与词频密度**已废止**，禁词/毒句式只作写前提醒，写后不跑脚本、不因词频修复。
 **语义边界**：`.done` 齐 = 流水线闭环 ≠ 检测已达标；检测达标以脚本读数为准。
 **对外汇报硬约定**：回执必须分列（a）流水线/check-done 结果（b）写后机械校验读数 + 写前红线下发确认；禁止只贴 `.done` 或 exit0 冒充校验通过。

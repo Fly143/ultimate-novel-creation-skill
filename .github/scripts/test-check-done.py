@@ -3290,9 +3290,12 @@ def _run(results: list[bool]) -> int:
         results.append(case("[三十六轮] package_skill 短路径根（8.3）→ 双引擎 rc0 同文案（Get-Item FullName 展开，不再 Resolve-Path 错位 rc1）", True,
                             all(v[0] == 0 and re.search(r"载荷：\d+ 个文件", v[1]) for v in _pk47.values())
                             and len(set(_pk47.values())) == 1))
-        _au47 = subprocess.run([PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / ".github" / "scripts" / "audit.ps1"), "-Root", _short_root, "-StrictOrphan"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        _au47ok = _au47.returncode == 0 and "死引用 0" in _decode(_au47.stdout)
-        results.append(case("[三十六轮] audit 短路径根（8.3）→ rc0 死引用 0（Get-Item FullName 展开，不再 746 处误报）", True, _au47ok))
+        if PS_RUNNER:  # v10.1：audit.ps1 需 PowerShell（本机无 pwsh 时跳过，避免 Windows/Linux 分支差异假红）
+            _au47 = subprocess.run([PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / ".github" / "scripts" / "audit.ps1"), "-Root", _short_root, "-StrictOrphan"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            _au47ok = _au47.returncode == 0 and "死引用 0" in _decode(_au47.stdout)
+            results.append(case("[三十六轮] audit 短路径根（8.3）→ rc0 死引用 0（Get-Item FullName 展开，不再 746 处误报）", True, _au47ok))
+        else:
+            print("  [SKIP] audit 短路径根（8.3）— 未检测到 PowerShell")
     else:
         results.append(case("[三十六轮] 短路径根探针（本机 8.3 禁用，跳过核心断言）", True, True))
     # d47③ check-done 正文多候选 Ordinal 排序 → 双引擎选同文件（culture 拼音序不再反向）

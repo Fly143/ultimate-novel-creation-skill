@@ -24,7 +24,7 @@
   ]
  },
  "state_mark": {
-  "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（v9.8.0：base=wordcount/memory/review，含 state 共 4 项；10 倍数章不再要求 innovation——创新深度检查降级为可选，无闭环门禁）。映射：bible+summary→memory；gates/constraints/logic_causal/review/quality/coherence/rhythm/merge→review。",
+  "_comment": "P0-3：项目存在 记忆系统/_state.json 时才要求 第NNN章_state.done（base=wordcount/memory/review，含 state 共 4 项；10 倍数章不再要求 innovation——创新深度检查降级为可选，无闭环门禁）。映射：bible+summary→memory；gates/constraints/logic_causal/review/quality/coherence/rhythm/merge→review。",
   "name": "state",
   "auto_when_state_file": true,
   "state_file": "记忆系统/_state.json",
@@ -86,7 +86,7 @@
   ]
  },
  "content_checks": {
-  "_comment": "内容级门禁（P4-P5）：每章校验内容一致性，区别于 file_gates 的存在性校验。text_digest=正文 sha256 与 .story/text-digests.json 记录比对（防改稿未刷指纹）；require_when_state=true 时新架构项目（存在 _state.json）缺账本即硬红（旧架构项目无 state 文件维持 skip）；state_consistency=调用 state_commit check 校验派生件与 _state.json 逐字一致（防手改派生件）；read_proof=P7 读取牌验（opt-in：仅 _state.json 声明 read_proof_min_chapter 且章号≥其值时生效；新项目由 state_commit init 默认写入 1；校验 报告/第{NNN}章_读取证明.json 的输入路径+指纹+原文子句交叉命中）。；text_mechanics=v9.8.0 机械硬门禁（半角引号/弯引号配对/章标题行），双引擎同口径。",
+  "_comment": "内容级门禁（P4-P5）：每章校验内容一致性，区别于 file_gates 的存在性校验。text_digest=正文 sha256 与 .story/text-digests.json 记录比对（防改稿未刷指纹）；require_when_state=true 时新架构项目（存在 _state.json）缺账本即硬红（旧架构项目无 state 文件维持 skip）；state_consistency=调用 state_commit check 校验派生件与 _state.json 逐字一致（防手改派生件）；read_proof=P7 读取牌验（opt-in：仅 _state.json 声明 read_proof_min_chapter 且章号≥其值时生效；新项目由 state_commit init 默认写入 1；校验 报告/第{NNN}章_读取证明.json 的输入路径+指纹+原文子句交叉命中）。；text_mechanics=机械硬门禁（半角引号/弯引号配对/章标题行），双引擎同口径。",
   "checks": [
    {
     "name": "text_digest",
@@ -113,7 +113,7 @@
     "min_files": 2,
     "min_extracts_per_file": 2,
     "min_chars_per_extract": 6,
-    "desc": "读取牌验 P7：写作输入留证（路径+指纹+原文子句交叉核对，未读即写无法连续命中原文；经 scripts/read_proof.py 与 read_proof.ps1 双引擎对拍）；v9.8.0：章号≥2 强制 reads 含上一章正文（require_prev_body）；v9.8.0 min_files 3→2（减手工 extracts：必含前章正文 + 本章细纲/规划表）",
+    "desc": "读取牌验 P7：写作输入留证（路径+指纹+原文子句交叉核对，未读即写无法连续命中原文；经 scripts/read_proof.py 与 read_proof.ps1 双引擎对拍）；章号≥2 强制 reads 含上一章正文（require_prev_body）；min_files 3→2（减手工 extracts：必含前章正文 + 本章细纲/规划表）",
     "require_prev_body": true
    },
    {
@@ -123,7 +123,7 @@
     "forbid_halfwidth_quote": true,
     "check_quote_pairing": true,
     "require_title_line": true,
-    "desc": "v9.8.0 机械硬门禁：半角双引号=0、弯引号“”配对相等、正文首行为「第NNN章 标题」（客观可验，替代已废止的文风统计 4.1b/4.1c）"
+    "desc": "机械硬门禁：半角双引号=0、弯引号“”配对相等、正文首行为「第NNN章 标题」（客观可验，替代已废止的文风统计 4.1b/4.1c）"
    }
   ]
  }

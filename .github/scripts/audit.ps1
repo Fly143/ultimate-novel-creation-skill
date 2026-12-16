@@ -6,7 +6,7 @@
 #   -StrictOrphan : 孤儿判定收紧为「必须存在指向该资产路径的引用」（默认关闭，便于渐进收紧）
 #   -LintTerm     : 额外检查裸英文术语 volume/phase/stage/summary（仅警告，不阻断）
 #   -LintLineRef  : 额外检查「第N行」式行号引用（仅警告，不阻断；仅定位文档结构的语境——区间行号/结构词后 10 字内/*.md 后 15 字内，裸「第N行」不告警）
-#   -LintOrder    : 额外检查写后口径锚点（v10.1：写前红线 + 写后机械校验；默认开启可单独关：-LintOrder:$false）
+#   -LintOrder    : 额外检查写后口径锚点（v9.8.0：写前红线 + 写后机械校验；默认开启可单独关：-LintOrder:$false）
 # 发现问题输出清单并 exit 1（CI 失败）；全部通过 exit 0。
 # 已知限制：参数绑定错误（未知旗标/bool 裸传）在脚本体执行前抛出，本文件的 OutputEncoding 修复来不及生效——
 #   PS5.1 -File 下该类错误文案经 git-bash 捕获可能乱码（rc1 语义不变，仅文案）；如需准确文案看绑定错误的参数名。
@@ -167,7 +167,18 @@ elseif($readmeVer -ne '' -and $skillVer -ne $readmeVer){ $errors += "版本号�
 # README 未放版本徽章时不校验（README 允许精简，版本权威=SKILL.md）；有 .git 时回落到最近 tag
 if($skillVer -ne '' -and $readmeVer -eq '' -and (Test-Path -LiteralPath (Join-Path $Root '.git'))){
   $tagVer = (& git -C $Root describe --tags --abbrev=0 2>$null) -replace '^v',''
-  if($tagVer -and ($tagVer -match '^[0-9]+\.[0-9]+\.[0-9]+$') -and $skillVer -ne $tagVer){ $errors += "版本号不一致：SKILL.md=$skillVer vs 最近 tag=v$tagVer" }
+  if($tagVer -and ($tagVer -match '^[0-9]+\.[0-9]+\.[0-9]+$') -and $skillVer -ne $tagVer){
+    # 开发态：SKILL 版本领先最近 tag = 未发版的正常状态（放行并提示）；落后 = 发版后忘了升版本（报错）
+    $sp = @($skillVer.Split('.') | ForEach-Object { [int]$_ })
+    $tp = @($tagVer.Split('.') | ForEach-Object { [int]$_ })
+    $behind = $false
+    for($i=0; $i -lt [Math]::Min($sp.Count,$tp.Count); $i++){
+      if($sp[$i] -lt $tp[$i]){ $behind = $true; break }
+      elseif($sp[$i] -gt $tp[$i]){ break }
+    }
+    if($behind){ $errors += "版本号落后：SKILL.md=$skillVer < 最近 tag=v$tagVer（发版后未升版本）" }
+    else { Write-Output ("ℹ️ SKILL 版本 " + $skillVer + " 领先最近 tag v" + $tagVer + "（未发版状态，放行）") }
+  }
 }
 
 # ---------- ④ 残留英文路径 token（项目侧）----------
@@ -241,10 +252,10 @@ if($LintLineRef){
 
 # ---------- ⑦ 写后顺序与客观检测门禁一致性（防多文件再次漂移）----------
 
-# 口径权威 = modules/03_26_功能模块.md 步骤4（v10.1：写前红线提醒 + 写后机械校验；文风统计已废止）。
+# 口径权威 = modules/03_26_功能模块.md 步骤4（v9.8.0：写前红线提醒 + 写后机械校验；文风统计已废止）。
 # 正向锚点用正则（允许「先/均先/无论…先」等同义表述）；错序检测看本行+上一行豁免窗。
 if($LintOrder){
-  # v10.1：文风统计（4.1b/4.1c 先跑后修）已废止 → 锚点改为「写前红线 + 写后机械校验」双锚
+  # v9.8.0：文风统计（4.1b/4.1c 先跑后修）已废止 → 锚点改为「写前红线 + 写后机械校验」双锚
   $orderFiles = @(
     @{ Path='modules/03_26_功能模块.md'; Re='写前红线' },
     @{ Path='modules/00_强制执行协议.md'; Re='写前红线|写后机械校验' },

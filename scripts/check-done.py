@@ -141,7 +141,7 @@ TASK_ITEM_MARK: str = ""
 
 
 def required_marks(chapter: int) -> list[str]:
-    # v10.1：创新深度检查降级为可选（无 innovation 必需标记、无报告文件门禁）
+    # v9.8.0：创新深度检查降级为可选（无 innovation 必需标记、无报告文件门禁）
     return list(BASE_MARKS)
 
 
@@ -394,7 +394,7 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
                 errs.append(f"内容门禁 state_consistency：调用失败 {exc}{suffix}")
 
         elif name == "text_mechanics":
-            # v10.0 机械硬门禁：半角引号=0 + 弯引号方向配对 + 章标题行（客观可验，替代已废止的文风统计）
+            # v9.8.0 机械硬门禁：半角引号=0 + 弯引号方向配对 + 章标题行（客观可验，替代已废止的文风统计）
             body_rel = None
             for pat in (f"正文/第{nnn}章_*.txt", f"正文/第{chapter}章_*.txt"):
                 hits = sorted(project.glob(pat))
@@ -760,7 +760,7 @@ def main() -> int:
     chapter_req = "required" if require_chapter else "skipped"
     print(f"【check-done】项目={project} 章节=第{nnn}章")
     print(
-        f"必需标记数：{len(required)}（v10.1 无 innovation；只认空标记 size=0；"
+        f"必需标记数：{len(required)}（v9.8.0 无 innovation；只认空标记 size=0；"
         f"chapter={chapter_req}；报告={report_mode}）"
     )
     print(f"已有（空）：{', '.join(present) if present else '（无）'}")

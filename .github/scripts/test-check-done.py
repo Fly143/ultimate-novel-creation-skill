@@ -62,7 +62,7 @@ def find_powershell() -> str | None:
     return None
 
 
-PS_RUNNER = None  # v10.1 精简：ps1 双实现已删除（scripts/*.ps1 全部移除），回归只跑 py；find_powershell 保留供人工调试
+PS_RUNNER = None  # v9.8.0 精简：ps1 双实现已删除（scripts/*.ps1 全部移除），回归只跑 py；find_powershell 保留供人工调试
 # 命名约定（R17③）：新增用例名必须带 [N轮] 前缀，使实施记录逐轮 +N 增量可机器对账。
 ENGINES = ["py"] + (["ps1"] if PS_RUNNER else [])
 
@@ -161,7 +161,7 @@ def check_engines_case(name: str, ok: bool, fn) -> list[bool]:
 
 STATE_PY = ROOT / "scripts" / "state_commit.py"
 STATE_PS1 = ROOT / "scripts" / "state_commit.ps1"
-STATE_ENGINES = ["py"]  # v10.1：state_commit.ps1 已删除，状态单回归只跑 py
+STATE_ENGINES = ["py"]  # v9.8.0：state_commit.ps1 已删除，状态单回归只跑 py
 
 
 def run_state(engine: str, command: str, *args: str) -> tuple[int, str]:
@@ -304,7 +304,7 @@ BASE = [
     "wordcount",
     "memory",
     "review",
-]  # v10.1 标记合并：bible+summary→memory；gates/constraints/logic_causal/review/quality/coherence/rhythm/merge→review
+]  # v9.8.0 标记合并：bible+summary→memory；gates/constraints/logic_causal/review/quality/coherence/rhythm/merge→review
 
 GOOD_REPORT = (
     "# 审核报告\n"
@@ -501,7 +501,7 @@ def _run(results: list[bool]) -> int:
             p5 = tmp_path / "p5"
             empty_done(p5, 10, BASE, with_chapter=False)
             results += check_engines(
-                "ch10 缺 chapter → exit1（v10.1 innovation 已非必需）",
+                "ch10 缺 chapter → exit1（v9.8.0 innovation 已非必需）",
                 True,
                 lambda e, p=p5: run(p, 10, engine=e)[0] == 1,
             )
@@ -1127,18 +1127,18 @@ def _run(results: list[bool]) -> int:
                          "- 段落位置：第3段起\n- 结构破坏\n".format(claim_para))
             return p
 
-        # a) 正文首块非标题 → v10.1 text_mechanics 门禁判 exit1（历史：段号交叉校验已移除，曾 exit0）
+        # a) 正文首块非标题 → v9.8.0 text_mechanics 门禁判 exit1（历史：段号交叉校验已移除，曾 exit0）
         p_nh_ok = _mk_nh("p_nh_ok", "3")
         _r_nh = {e: run(p_nh_ok, 1, engine=e) for e in ENGINES}
-        results.append(case("[v10.1] 正文首块非标题：缺章标题行 → py exit1（text_mechanics）",
+        results.append(case("[v9.8.0] 正文首块非标题：缺章标题行 → py exit1（text_mechanics）",
                             True, _r_nh["py"][0] == 1 and "缺章标题行" in _r_nh["py"][1], _r_nh["py"][1][-160:]))
-        _cross("[v10.1] 正文首块非标题：py/ps1 同判 exit1", True,
+        _cross("[v9.8.0] 正文首块非标题：py/ps1 同判 exit1", True,
                lambda: _r_nh["ps1"][0] == 1 and _nl(_r_nh["ps1"][1]) == _nl(_r_nh["py"][1]))
         p_nh_bad = _mk_nh("p_nh_bad", "4")
         _r_nb = {e: run(p_nh_bad, 1, engine=e) for e in ENGINES}
-        results.append(case("[v10.1] 正文首块非标题（报告超报第4段）→ py exit1（text_mechanics 优先）",
+        results.append(case("[v9.8.0] 正文首块非标题（报告超报第4段）→ py exit1（text_mechanics 优先）",
                             True, _r_nb["py"][0] == 1 and "缺章标题行" in _r_nb["py"][1], _r_nb["py"][1][-160:]))
-        _cross("[v10.1] 正文首块非标题（超报）→ py/ps1 同判 exit1", True,
+        _cross("[v9.8.0] 正文首块非标题（超报）→ py/ps1 同判 exit1", True,
                lambda: (_r_nb["ps1"][0] == 1
                         and _nl(_norm_flags(_r_nb["ps1"][1])) == _nl(_r_nb["py"][1])))
 
@@ -1159,12 +1159,12 @@ def _run(results: list[bool]) -> int:
 
         # c) FLAG_MAP 与双实现旗标 1:1 自检（防手工同步漂移）
         def _flag_map_check() -> bool:
-            # v10.1：ps1 已删除，只自检 FLAG_MAP ↔ py store_true 1:1
+            # v9.8.0：ps1 已删除，只自检 FLAG_MAP ↔ py store_true 1:1
             py_src = SCRIPT.read_text(encoding="utf-8-sig")
             py_store_true = set(_re.findall(
                 r'add_argument\(\s*"(--[a-z0-9-]+)",\s*action="store_true"', py_src))
             return py_store_true == set(FLAG_MAP)
-        results.append(case("[v10.1] FLAG_MAP ↔ py store_true 1:1 自检", True, _flag_map_check()))
+        results.append(case("[v9.8.0] FLAG_MAP ↔ py store_true 1:1 自检", True, _flag_map_check()))
 
         # d) 任务书目录优先级（设定/细纲 > 细纲）与回落
         p_pri = _nhd / "ppri"
@@ -1201,7 +1201,7 @@ def _run(results: list[bool]) -> int:
         def _copy_engine_dir(tag: str) -> Path:
             d = _nhd / tag
             d.mkdir()
-            for f in (SCRIPT, RULES):  # v10.1 ps1 已删除
+            for f in (SCRIPT, RULES):  # v9.8.0 ps1 已删除
                 shutil.copy2(f, d / f.name)
             return d
 
@@ -1237,7 +1237,7 @@ def _run(results: list[bool]) -> int:
             c, o = _run_copy(_cfgd, p_auto, e)
             return (c == 0 and "必需标记数：3" in o
                     and "状态单：skipped（auto_when_state_file=false" in o)
-        results += check_engines("[v10.1] auto_when_state_file=false → 双引擎同判 3 项（单源双消费）", True, _auto_check)
+        results += check_engines("[v9.8.0] auto_when_state_file=false → 双引擎同判 3 项（单源双消费）", True, _auto_check)
 
     except Exception as exc:  # noqa: BLE001
         results.append(case("[段:审计修复回归补测] 段内 setup/断言异常（登记 FAIL，后续段继续）", True, False,
@@ -1325,7 +1325,7 @@ def _run(results: list[bool]) -> int:
 
     def _done_fixture(rules_obj, bom=False):
         d = Path(tempfile.mkdtemp(prefix="done-rules-"))
-        for f in ("check-done.py",):  # v10.1 ps1 已删除
+        for f in ("check-done.py",):  # v9.8.0 ps1 已删除
             shutil.copy2(ROOT / "scripts" / f, d / f)
         if isinstance(rules_obj, str):  # 原始文本（空文件/顶层数组等解析路径用例）
             raw_b = rules_obj.encode("utf-8")
@@ -1733,7 +1733,7 @@ def _run(results: list[bool]) -> int:
         d = _nhd / "p_minhit_shared"  # 单目录共享：表头含项目路径，分目录会假红对拍
         d.mkdir(exist_ok=True)
         (d / "正文").mkdir(exist_ok=True); (d / ".done").mkdir(exist_ok=True); (d / "报告").mkdir(exist_ok=True)
-        for _f in ("check-done.py", "check-done-rules.json"):  # v10.1 ps1 已删除
+        for _f in ("check-done.py", "check-done-rules.json"):  # v9.8.0 ps1 已删除
             shutil.copy2(ROOT / "scripts" / _f, d / _f)
         _rj = json.loads((d / "check-done-rules.json").read_text(encoding="utf-8-sig"))
         _rj["min_hits"] = 3000000000
@@ -2334,7 +2334,7 @@ def _run(results: list[bool]) -> int:
         return rc == 1 and "派生视图未刷新" in out and t.is_file() and "Traceback" not in out
     results += check_engines("[十五轮] 写派生视图失败 → 双引擎同文案（提示改走补渲染）+ 事务保留", True, _wv_ok)
 
-    # d25) 深合并互认：同一项目 py 提交 ch1、ch2（v10.1 ps1 已删，原跨引擎互认退化为同引擎两章合并）
+    # d25) 深合并互认：同一项目 py 提交 ch1、ch2（v9.8.0 ps1 已删，原跨引擎互认退化为同引擎两章合并）
     proj_cross = _nhd / "p_cross"
     proj_cross.mkdir()
     def _commit_cross(engine, delta, ch):
@@ -2354,7 +2354,7 @@ def _run(results: list[bool]) -> int:
         metac = (stc.get("foreshadow") or {}).get("F1", {}).get("meta", {})
         cross_ok = metac.get("src") == "甲" and metac.get("extra") == "乙"
         cross_ok = cross_ok and run_state("py", "check", "--project", str(proj_cross))[0] == 0
-    results.append(case("[v10.1] 深合并互认：py 提交 ch1+ch2 → check rc0 且 meta 深合并终态一致", True, cross_ok, ""))
+    results.append(case("[v9.8.0] 深合并互认：py 提交 ch1+ch2 → check rc0 且 meta 深合并终态一致", True, cross_ok, ""))
 
 
     # === 十六轮修复回归组（B域：bool 章号、全角色遍历、报错条数、合并复验） ===
@@ -2472,12 +2472,12 @@ def _run(results: list[bool]) -> int:
                 and (proj / "记忆系统" / "_state.json").read_text(encoding="utf-8") == before
                 and t.is_file() and not any(proj.glob("*.lock")) and "Traceback" not in out)
     results += check_engines("[十七轮] commit 路径 bool 章号 → 合并复验 rc1 且状态不变+事务保留+锁释放", True, _commitbool_ok)
-    results.append(case("[v10.1] 复验失败消息 py 单引擎逐字明细（单行「；」）", True,
+    results.append(case("[v9.8.0] 复验失败消息 py 单引擎逐字明细（单行「；」）", True,
                         len(_reval_msgs) == 1 and "合并结果复验失败" in _reval_msgs.get("py", ""),
                         f"py={_reval_msgs.get('py', '')[:80]}"))
 
-    # 基础守卫：引擎清单必须就位（v10.1 ps1 已删除，只允许 py）
-    results.append(case("[v10.1] 引擎守卫：ENGINES == ['py']", True,
+    # 基础守卫：引擎清单必须就位（v9.8.0 ps1 已删除，只允许 py）
+    results.append(case("[v9.8.0] 引擎守卫：ENGINES == ['py']", True,
                         ENGINES == ["py"], f"ENGINES={ENGINES}"))
 
 
@@ -2505,7 +2505,7 @@ def _run(results: list[bool]) -> int:
             okv = okv and rc == 1 and needle in out
         return okv
     results += check_engines("[十八轮] null 元素四形态 → check 双引擎同文案 rc1（无 null 豁免）", True, _nullelem_ok)
-    results.append(case("[v10.1] null 元素四形态错误输出 py 单引擎四条齐全", True,
+    results.append(case("[v9.8.0] null 元素四形态错误输出 py 单引擎四条齐全", True,
                         len(_null_msgs) == 1 and len(_null_msgs.get("py", [])) == 4,
                         f"py条数={len(_null_msgs.get('py', []))}"))
 
@@ -2533,7 +2533,7 @@ def _run(results: list[bool]) -> int:
         d = json.loads(o)
         return {k: (float(v) if isinstance(v, (int, float)) else v) for k, v in d.items()}
     _fp_norm = [{k: (float(v) if isinstance(v, (int, float)) else v) for k, v in _fp_json(v_[1]).items()} for v_ in _rr_bfp.values()]
-    results.append(case("[v10.1] fingerprint 带 BOM → py rc0 且出全指标（utf-8-sig 对齐）", True,
+    results.append(case("[v9.8.0] fingerprint 带 BOM → py rc0 且出全指标（utf-8-sig 对齐）", True,
                         all(v[0] == 0 for v in _rr_bfp.values())
                         and len(_fp_norm) == 1 and "总字数" in _fp_norm[0]))
     # ② detect --extra-lexicon 带 BOM → 双引擎命中数同文案（py 词表入口 utf-8-sig）
@@ -2665,7 +2665,7 @@ def _run(results: list[bool]) -> int:
     # 共享临时目录：拷贝双引擎脚本 + 带 BOM 的规则单（RULES_PATH 固定为脚本目录）
     _tgd = _nhd / "p_tgbom_shared"
     _tgd.mkdir(parents=True, exist_ok=True)
-    for _f_tg in ("text_guard.py",):  # v10.1 ps1 已删除
+    for _f_tg in ("text_guard.py",):  # v9.8.0 ps1 已删除
         shutil.copy2(ROOT / "scripts" / _f_tg, _tgd / _f_tg)
     (_tgd / "check-done-rules.json").write_bytes(b"\xef\xbb\xbf" + (ROOT / "scripts" / "check-done-rules.json").read_bytes())
     _rr_tgb = {}
@@ -2934,7 +2934,7 @@ def _run(results: list[bool]) -> int:
                         and len(set(_rr_ov.values())) == 1))
     # d40④ 空键名 characters → 双引擎 rc1「键名不能为空」
     _rr_ek = {e: _iarr(e, {"characters": {"": {"snapshot": "s"}}}) for e in ENGINES}
-    results.append(case("[v10.1] characters 空键名 → py rc1「键名不能为空」", True,
+    results.append(case("[v9.8.0] characters 空键名 → py rc1「键名不能为空」", True,
                         _rr_ek["py"][0] == 1 and "键名不能为空" in _rr_ek["py"][1],
                         _rr_ek["py"][1][:120]))
     # d40⑤ 纯标点正文（逗号句）→ fingerprint 双引擎 rc0 且逗号均值=0（不裸崩）
@@ -2954,7 +2954,7 @@ def _run(results: list[bool]) -> int:
             _pt_norm.append({k: (float(x) if isinstance(x, (int, float)) else x) for k, x in json.loads(_v_pt[1]).items()})
         except Exception:
             _pt_norm.append(None)
-    results.append(case("[v10.1] 纯标点正文 → fingerprint py rc0 且逗号均值=0（不裸崩；JSON 格式差归一）", True,
+    results.append(case("[v9.8.0] 纯标点正文 → fingerprint py rc0 且逗号均值=0（不裸崩；JSON 格式差归一）", True,
                         all(v[0] == 0 for v in _rr_pt.values())
                         and None not in _pt_norm and len(_pt_norm) == 1
                         and _pt_norm[0].get("逗号间均值") == 0.0))
@@ -3126,12 +3126,12 @@ def _run(results: list[bool]) -> int:
                         _tg_mut("ledger", _tg_ledger, "账本 JSON 损坏")))
     # d44④ fingerprint 多余参数 → py/ps1/perl 均 rc1（不再静默忽略）；perl 未知旗标 rc1
     _rr48 = {}
-    _d43 = _nhd / "d43"  # v10.1：原 d43① perl 块删除后在此就地建夹具
+    _d43 = _nhd / "d43"  # v9.8.0：原 d43① perl 块删除后在此就地建夹具
     _d43.mkdir(exist_ok=True)
     (_d43 / "blank.txt").write_text("   \n\t\n", encoding="utf-8")
     _pr48a = subprocess.run([PY, str(ROOT / "scripts" / "fingerprint.py"), str(_d43 / "blank.txt"), "--bogus"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, cwd=str(ROOT))
     _rr48["py多参"] = _pr48a.returncode
-    results.append(case("[v10.1] fingerprint 多余参数 → py rc1（不再静默忽略；ps1/perl 变体已删）", True,
+    results.append(case("[v9.8.0] fingerprint 多余参数 → py rc1（不再静默忽略；ps1/perl 变体已删）", True,
                         all(v == 1 for v in _rr48.values()), str(_rr48)))
     # d44⑤ state_commit --input 为目录/损坏 JSON → 双引擎 rc1 同文案
     _in44 = _d44 / "indir"
@@ -3257,15 +3257,15 @@ def _run(results: list[bool]) -> int:
     # d46⑤ 载荷计数 → 双引擎一致且含 SKILL.md（内存系统纳入后基数随文件数变化，不写死）
     import re as _re46
     _pk46 = {}
-    for _e46b, _cmd46b in (("py", [PY, str(ROOT / "scripts" / "package_skill.py"), "--check"]),):  # v10.1 ps1 已删
+    for _e46b, _cmd46b in (("py", [PY, str(ROOT / "scripts" / "package_skill.py"), "--check"]),):  # v9.8.0 ps1 已删
         _pr46b = subprocess.run(_cmd46b, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, cwd=str(ROOT))
         _o46b = _decode(_pr46b.stdout)
         _m46b = _re46.search(r"载荷：(\d+) 个文件", _o46b)
         _pk46[_e46b] = (_pr46b.returncode, int(_m46b.group(1)) if _m46b else -1, "SKILL.md" in _o46b)
-    results.append(case("[v10.1] 载荷清单 → py 计数一致且含 SKILL.md", True,
+    results.append(case("[v9.8.0] 载荷清单 → py 计数一致且含 SKILL.md", True,
                         all(v[0] == 0 and v[2] for v in _pk46.values())
                         and len({v[1] for v in _pk46.values()}) == 1
-                        and all(v[1] >= 80 for v in _pk46.values())))  # v10.1 删 12 个 ps1/pl 后载荷 94
+                        and all(v[1] >= 80 for v in _pk46.values())))  # v9.8.0 删 12 个 ps1/pl 后载荷 94
 
 
     # === 三十六轮修复回归组（短路径根前缀归一 / migrate fail-fast / Ordinal 排序） ===
@@ -3290,7 +3290,7 @@ def _run(results: list[bool]) -> int:
         results.append(case("[三十六轮] package_skill 短路径根（8.3）→ 双引擎 rc0 同文案（Get-Item FullName 展开，不再 Resolve-Path 错位 rc1）", True,
                             all(v[0] == 0 and re.search(r"载荷：\d+ 个文件", v[1]) for v in _pk47.values())
                             and len(set(_pk47.values())) == 1))
-        if PS_RUNNER:  # v10.1：audit.ps1 需 PowerShell（本机无 pwsh 时跳过，避免 Windows/Linux 分支差异假红）
+        if PS_RUNNER:  # v9.8.0：audit.ps1 需 PowerShell（本机无 pwsh 时跳过，避免 Windows/Linux 分支差异假红）
             _au47 = subprocess.run([PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / ".github" / "scripts" / "audit.ps1"), "-Root", _short_root, "-StrictOrphan"], capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
             _au47ok = _au47.returncode == 0 and "死引用 0" in _decode(_au47.stdout)
             results.append(case("[三十六轮] audit 短路径根（8.3）→ rc0 死引用 0（Get-Item FullName 展开，不再 746 处误报）", True, _au47ok))
@@ -3443,7 +3443,7 @@ def _run(results: list[bool]) -> int:
             _c50c = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / "foreshadow_timeline.ps1"), "-Project", str(_fc50)]
         _pr50c = subprocess.run(_c50c, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         _fc50hit[_e50c] = _pr50c.returncode
-    results.append(case("[v10.1] foreshadow last_committed_chapter=\"abc\" → py rc0 宽容回退（原 ps1 裸 cast rc1 分叉）", True,
+    results.append(case("[v9.8.0] foreshadow last_committed_chapter=\"abc\" → py rc0 宽容回退（原 ps1 裸 cast rc1 分叉）", True,
                         _fc50hit == {"py": 0}, str(_fc50hit)))
     # d50③ foreshadow planted_ch=\"abc\" → 双引擎 rc1 同文案「章号非法」（原 ps1 裸 .NET 异常分叉）
     _fd50 = _nhd / "fd50"
@@ -3751,7 +3751,7 @@ def _run(results: list[bool]) -> int:
     _p533 = _md53("md533", ["| \u00b2 | 上标线索 | \u7b2c1\u7ae0 | - | \U0001f518 \u5df2\u57cb\u8bbe |"])
     _h533 = _fs53run(_p533)
     _b533 = [len(_h533) == 1 and "py" in _h533]
-    results.append(case("[v10.1] 清单 ID=\"²\" → py rc0 产物可读（isascii 对齐 ^\\d+$）", True, _b533[0]))
+    results.append(case("[v9.8.0] 清单 ID=\"²\" → py rc0 产物可读（isascii 对齐 ^\\d+$）", True, _b533[0]))
     # d53④ planted_ch=\"1_000\" → 双引擎 rc1 同文案（py float 认下划线串原放行）
     _u53 = _nhd / "u53"
     (_u53 / "正文").mkdir(parents=True)
@@ -3887,7 +3887,7 @@ def _run(results: list[bool]) -> int:
                 _c55 = [PS_RUNNER, "-ExecutionPolicy", "Bypass", "-NoProfile", "-File", str(ROOT / "scripts" / f"{_f55}.ps1"), *_aps55]
             _pr55 = subprocess.run(_c55, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
             _rr55[_f55][_e55] = (_pr55.returncode, "参数错误" in (_decode(_pr55.stdout) + _decode(_pr55.stderr)))
-    results.append(case("[v10.1] 五脚本纯十进制超 Int64 → py rc1「参数错误」（原 ps1 静默 null fail-open）", True,
+    results.append(case("[v9.8.0] 五脚本纯十进制超 Int64 → py rc1「参数错误」（原 ps1 静默 null fail-open）", True,
                         all(v.get("py") == (1, True) for v in _rr55.values()), str({k: v.get("py") for k, v in _rr55.items()})))
     # d55② foreshadow planted_ch=3000000000（>Int32）→ 双引擎 rc1 中文（原 ps1 [Math]::Max Int32 重载裸崩）
     _p55 = _nhd / "p55"
@@ -4061,7 +4061,7 @@ def _run(results: list[bool]) -> int:
     # ===== P7 读取牌验（read_proof；opt-in 内容门禁） =====
     # ===== P7 读取牌验 =====
     _rd = _copy_engine_dir("rp_p7")
-    for _t in ("read_proof.py",):  # v10.1 ps1 已删除
+    for _t in ("read_proof.py",):  # v9.8.0 ps1 已删除
         shutil.copy2(ROOT / "scripts" / _t, _rd / _t)
     _rjf = _rd / "check-done-rules.json"
     _rjx = json.loads(_rjf.read_text(encoding="utf-8-sig"))
@@ -4373,7 +4373,7 @@ def main() -> int:
         return _run(results)
     except Exception as exc:  # noqa: BLE001
         import traceback as _tb
-        _tb.print_exc()  # 段外崩溃打全栈，直接点名行号（v10.1 起保留）
+        _tb.print_exc()  # 段外崩溃打全栈，直接点名行号（v9.8.0 起保留）
         results.append(case("未捕获异常（段外 setup/断言崩溃，登记 FAIL）", True, False,
                             f"{type(exc).__name__}: {exc}"))
         print(f"\n结果：{sum(results)}/{len(results)} 通过（含未捕获异常登记；上方 FAIL 点名根因）")

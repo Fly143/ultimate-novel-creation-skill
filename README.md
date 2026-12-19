@@ -6,6 +6,8 @@
 2. **开始创作**：说「写小说」「继续」或任一触发词，技能会按场景路由引导。
 > 所有流程约束（强制执行协议、写后流水线、记忆系统维护等）都以技能文件为准；system prompt 只负责让宿主 agent 强制遵守它们。
 
+若暂不方便手动复制 `system_prompt.md` 或配置可读写文件、执行脚本的宿主环境，可先[在线试跑「全能小说作家」原版流程](https://socialistic.ai/zh/skill/ultimate-novel-creation-skill-f61d69?utm_source=github&utm_medium=readme&utm_campaign=20261213-chinese-novel-gen-skill-authors&utm_content=hyperlink)（直接体验作者原版工作流；本地长期创作仍按上方步骤配置）。
+
 ## 四大场景入口
 
 | 场景 | 什么时候用 | 触发方式 |
@@ -306,4 +308,4 @@
 
 ## 快速开始
 
-装好后（见「安装」节）直接说「写小说」即可触发完整创作流程，长篇连载自动启用记忆系统。
+按上方「使用前必读」完成配置后，直接说「写小说」即可触发完整创作流程，长篇连载自动启用记忆系统。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check-done 契约回归（维护者工具）。py 单实现。
+"""check-done 契约回归（维护者工具）。同一 fixture 双跑 py / ps1。
 
 用法：
   python .github/scripts/test-check-done.py

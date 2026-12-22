@@ -87,14 +87,14 @@
 
 写后流水线要点（本节为用户向说明摘要；agent 执行权威 = `modules/00_强制执行协议.md`「语义边界/双验收」「客观核验」与 `modules/03_26_功能模块.md`，冲突时以模块为准）：
 
-1. **检测层极简**：写后只认机械硬门禁（半角引号=0 / 章标题行 / 章号≥2 读取证明含前章正文）；句长分布与词频密度已废止，禁词/毒句式改为写前提醒。人工证据包/强化轮/三态回传已移除。  
+1. **检测层极简**：写后只认机械硬门禁（半角引号=0 / 弯引号配对 / 章标题行 / 前章正文入证 / 冷读报告引用命中正文）；禁词/毒句式改为写前提醒。  
    - **写前**（03_06）：人味参考（**非配额**，不计数不退回）+ **写前红线**（禁词/毒句式提醒，写后不校验）。  
    - **写后**（03_26）：无文风统计；禁词/毒级句式为**写前提醒**（随任务书下发），显式去AI化请求时才跑检测脚本。禁止全文二次「降AI润色」/AI改AI。  
 2. **漏步硬门禁**：无论 U 是否 PASS，步骤4.2/4.3 均须确认写前红线下发 + 写后机械校验通过再标 chapter。缺任一必需 `.done` → 禁止称完成、禁止写 N+1，自动补缺。  
    - 漏步矩阵覆盖：只交正文 / 跳U / 跳朱雀 / 跳圣经摘要 / 缺回执 / 未闭环写N+1 / delegate失败降级自审 / 半程收尾被当成完成。  
    - 「继续/下一章」前置闸门：先查上一章 `.done`，不齐先补缺。  
    - 每章结束必须输出【第NNN章状态】回执。  
-   - **语义边界**：`.done` 齐只表示流水线闭环；机械校验达标以 check-done 输出为准（文风统计已废止）。  
+   - **语义边界**：`.done` 齐只表示流水线闭环；机械校验达标以 check-done 输出为准。  
    - **客观核验**：可选运行 `scripts/check-done.py`（规则单源 `scripts/check-done-rules.json`；按项目目录+章节号核验；章号兼容 `第NNN章`/`第N章`；**只认空标记 size=0，非空判无效**；**默认要求 `chapter.done`**；报告存在性校验；`--no-chapter-done`/`-NoChapterDone` 仅限中途检查，不得用于闭环宣称）。**`--allow-non-empty`/`-AllowNonEmpty` 闭环宣称禁止。** 维护者回归：`python .github/scripts/test-check-done.py`。
 
 3. **双验收口径（必读，防把闭环当成过关）**：
@@ -271,7 +271,7 @@
 ├── references/           # 14+3 个精选写作参考（含 rulesets/ 规则集子目录）
 ├── templates/            # 19+3 个输出模板（含 constraints/ 约束模板子目录；含章节任务书模板）
 ├── scripts/              # 12 类脚本（py + ps1 双实现，perl 为降级路径）
-│   ├── 指纹/字数          fingerprint.py（字数/单元计数；分布统计已废止，pl/ps1 变体已删）
+│   ├── 指纹/字数          fingerprint.py（字数/单元计数）
 │   ├── 闭环核验          check-done.py + 规则单源 check-done-rules.json
 │   ├── 状态单            state_commit.py（init/draft/commit/check/migrate）+ state_render.py
 │   ├── 手改保护          text_guard.py（digest/verify/verify-all，账本 .story/text-digests.json）

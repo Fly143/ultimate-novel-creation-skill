@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""章节 .done 客观核验。
+"""章节 .done 客观核验（与 scripts/check-done.ps1 同口径）。
 
 【同步约定】规则源 = scripts/check-done-rules.json（单源）。
-改规则只改 JSON，并跑 `python .github/scripts/test-check-done.py` 确认回归通过。
+改规则只改 JSON，并跑 `python .github/scripts/test-check-done.py` 确认 py+ps1 双入口一致。
 
 标准：
 - 闭环只认 `[书名]/.done/` 空标记（size=0）；非空无效。
 - 标记/报告章号：`第NNN章` 与 `第N章`。
 - 默认要求 `第NNN章_chapter.done`；`--no-chapter-done` 仅供流水线中途检查。
-- 检测层仅客观机械项（半角引号/弯引号配对/章标题行/前章正文入证/冷读引用命中正文）；无人工证据包校验。
+- 检测层仅客观指标（禁词/句长分布/毒级句式，见 03_26 4.1b–4.1c）；无人工证据包校验。
 - `--soft-report` 已废弃（占位兼容，不再有报告硬校验）。
 
 用法：
@@ -20,7 +20,7 @@
   python scripts/check-done.py -p . -c 12 --require-cold-read    # 写后闭环：校验冷读报告 9 节齐+引用命中正文
   python scripts/check-done.py -p . --sweep                      # 全量审计：扫描所有已闭环章（事后漂移兜底）
 
-退出码：0=必需空标记齐且默认硬校验通过；1=缺标记/非空/路径错误/硬校验失败/参数错误（仅 0/1）。
+退出码：0=必需空标记齐且默认硬校验通过；1=缺标记/非空/路径错误/硬校验失败/参数错误（与 ps1 一致，仅 0/1）。
 `--allow-non-empty`：仅限用户调试；宿主/LLM 禁止携带。
 `--strict-report`：兼容别名（默认已硬校验，等价于不加）。
 """
@@ -507,7 +507,10 @@ def _negative(sec: str, markers: list[str]) -> bool:
 
 
 def check_cold_read(project: Path, nnn: str, chapter: int) -> list[str]:
-    """冷读检查硬门禁：9 节齐、每节有正文引用或「无异常」、结论命中数与需修复条数一致。"""
+    """冷读检查硬门禁：只读正文的场面级检查报告。
+
+    要求 9 节齐、每节含正文原句引用（或「无异常」）、结论命中数与需修复条数一致。
+    """
     cfg = RULES.get("cold_read")
     if not isinstance(cfg, dict):
         return ["规则单源缺 cold_read 段"]

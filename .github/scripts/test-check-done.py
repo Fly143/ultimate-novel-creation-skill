@@ -823,6 +823,36 @@ def _run(results: list[bool]) -> int:
                 lambda e, p=p_cr: run(p, 1, "--require-cold-read", engine=e)[0] == 0,
             )
 
+            # 8c) 否定 + 真问题（无转折词、非括号）→ exit1
+            _cr_write(_cr(["无异常甲端走了茶"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 「无异常甲端走了茶」→ exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "缺正文引用" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 8d) 否定词前缀反转（并非无异常）→ exit1
+            _cr_write(_cr(["并非无异常"] * 9, "命中：1 项\n\n需修复：\n- 第1段 待确认"))
+            results += check_engines(
+                "[五十一轮] 「并非无异常」→ exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "缺正文引用" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 8e) sweep 保留 🟡 提示（跨节重复不阻断）
+            _cr_write(_cr(["「这是第3段正文」"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] sweep 保留跨节重复 🟡 提示",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 0 and "🟡" in r[1]
+                )(run(p, 1, "--sweep", "--require-cold-read", engine=e)),
+            )
+
             # 9) 不带 flag → 缺报告仍 exit0（opt-in，存量项目零影响）
             (p_cr / "报告" / "第001章_冷读检查.md").unlink(missing_ok=True)
             results += check_engines(

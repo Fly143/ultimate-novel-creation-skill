@@ -353,10 +353,10 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
                 # 防「从未跑 digest」导致指纹层整体失效（核心场景=文件存在但内容不匹配仍严格报错，同 P5 RequireStateFile 逻辑）
                 if chk.get("require_when_state") and (project / "记忆系统" / "_state.json").is_file():
                     errs.append(
-                        f"内容门禁 text_digest：新架构项目（存在 _state.json）缺指纹账本 {digest_path}"
+                        f"内容门禁 text_digest：缺指纹账本 {digest_path}"
                         f"（防改稿未刷指纹失去防线）→ 先跑 text_guard digest --chapter N 生成账本{suffix}"
                     )
-                continue  # 旧架构项目无 state 文件：维持跳过
+                continue
             try:
                 data = json.loads(digest_path.read_text(encoding="utf-8-sig"))
             except (OSError, json.JSONDecodeError) as exc:
@@ -383,7 +383,7 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
 
         elif name == "state_consistency":
             if chk.get("require_state_file", True) and not (project / "记忆系统" / "_state.json").is_file():
-                continue  # 旧项目无 _state.json → 走旧路径，跳过
+                continue
             import subprocess as _sp, sys as _sys
             script = Path(__file__).resolve().parent / "state_commit.py"
             try:
@@ -502,17 +502,24 @@ def _quotes(sec: str, min_cjk: int) -> list[str]:
     return out
 
 
-_CONTRAST_WORDS = ("但", "不过", "然而", "可是", "却", "除了", "除", "唯一")
+_NEG_BAD = ("并非", "不是", "并不", "但", "不过", "然而", "可是", "却", "除", "唯一", "另", "还", "有", "只")
+_TAIL_PUNCT = "。，；：、！？…— \t"
 
 
 def _negative(sec: str, markers: list[str]) -> bool:
-    t = re.sub(r"[^\u4e00-\u9fff]", "", sec)
+    t = sec.strip()
     for m in markers:
-        if m not in t or len(t) > len(m) + 8:
-            continue
-        if any(w in t for w in _CONTRAST_WORDS):
-            continue
-        return True
+        for mt in re.finditer(re.escape(m), t):
+            pre, post = t[:mt.start()], t[mt.end():].strip(_TAIL_PUNCT)
+            if post:
+                if not (post.startswith(("（", "(")) and post.rstrip(_TAIL_PUNCT).endswith(("）", ")"))):
+                    continue
+                if any(w in re.sub(r"[^\u4e00-\u9fff]", "", post) for w in _NEG_BAD):
+                    continue
+            pre_cjk = re.sub(r"[^\u4e00-\u9fff]", "", pre)
+            if len(pre_cjk) > 4 or any(w in pre_cjk for w in _NEG_BAD):
+                continue
+            return True
     return False
 
 
@@ -682,7 +689,7 @@ def _classify_marks(
     return present, nonempty, missing
 
 
-def _chapter_gate_errors(project: Path, chapter: int, require_cold_read: bool = False) -> list[str]:
+def _chapter_gate_errors(project: Path, chapter: int, require_cold_read: bool = False) -> tuple[list[str], list[str]]:
     """单章全量门禁错误（sweep 口径）：标记 + chapter.done + 报告 + 状态单 + 阶段/文件/内容门禁 + 冷读。"""
     errs: list[str] = []
     nnn = f"{chapter:03d}"
@@ -720,10 +727,12 @@ def _chapter_gate_errors(project: Path, chapter: int, require_cold_read: bool = 
     errs.extend(check_phase_compress(project, chapter))
     errs.extend(check_file_gates(project, chapter))
     errs.extend(check_content_checks(project, chapter))
+    warns: list[str] = []
     if require_cold_read:
         _cr_errs, _cr_warns = check_cold_read(project, nnn, chapter)
         errs.extend(_cr_errs)
-    return errs
+        warns.extend(_cr_warns)
+    return errs, warns
 
 
 def _scan_chapters(project: Path) -> list[int]:
@@ -758,10 +767,17 @@ def sweep_project(project: Path, require_cold_read: bool = False) -> int:
         return 0
     print(f"【check-done --sweep】项目={project} 扫描 {len(chs)} 章（.done ∪ 正文）")
     all_errs: list[str] = []
+    all_warns: list[str] = []
     for ch in chs:
-        errs = _chapter_gate_errors(project, ch, require_cold_read)
+        errs, warns = _chapter_gate_errors(project, ch, require_cold_read)
         if errs:
             all_errs.append(f"第{ch}章：" + "；".join(errs))
+        for w in warns:
+            all_warns.append(f"第{ch}章：{w}")
+    if all_warns:
+        print(f"🟡 sweep 提示 {len(all_warns)} 条（不阻断）：")
+        for w in all_warns[:50]:
+            print(f"  {w}")
     if all_errs:
         print(f"❌ sweep 发现 {len(all_errs)} 章异常（上限显示 50 条）：")
         for e in all_errs[:50]:
@@ -808,7 +824,7 @@ def main() -> int:
     parser.add_argument(
         "--require-cold-read",
         action="store_true",
-        help="写后闭环：校验 报告/第NNN章_冷读检查.md 9 节齐 + 每节引正文原句（须在正文命中、跨节不重复）或「无异常」+ 结论命中数=需修复条数（不符则 exit1）",
+        help="写后闭环：校验 报告/第NNN章_冷读检查.md 9 节齐 + 每节引正文原句（须在正文命中；跨节重复只提示）或「无异常」+ 结论命中数=需修复条数（不符则 exit1）",
     )
     parser.add_argument(
         "--sweep",

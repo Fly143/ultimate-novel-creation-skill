@@ -273,7 +273,7 @@
 ├── scripts/              # 12 类脚本（py + ps1 双实现，perl 为降级路径）
 │   ├── 指纹/字数          fingerprint.py（字数/单元计数）
 │   ├── 闭环核验          check-done.py + 规则单源 check-done-rules.json
-│   ├── 状态单            state_commit.py（init/draft/commit/check）+ state_render.py
+│   ├── 状态单            state_commit.py（init/draft/commit/check/migrate）+ state_render.py
 │   ├── 手改保护          text_guard.py（digest/verify/verify-all，账本 .story/text-digests.json）
 │   ├── AI 味启发式        detect_ai_text.py + ai-tells.txt（不门禁，仅显式去AI化时跑）
 │   ├── 伏笔时间线        foreshadow_timeline.py（派生件，禁手改）

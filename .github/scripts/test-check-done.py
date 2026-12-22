@@ -843,6 +843,26 @@ def _run(results: list[bool]) -> int:
                 )(run(p, 1, "--require-cold-read", engine=e)),
             )
 
+            # 8f) 否定 + 长括号描述 → exit1（括号也须短）
+            _cr_write(_cr(["无异常（第三段甲手里的茶盏其实是乙的，站位不清）"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 「无异常（长描述）」→ exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "缺正文引用" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 8g) 否定前缀反转（不算无异常）→ exit1
+            _cr_write(_cr(["不算无异常"] * 9, "命中：1 项\n\n需修复：\n- 第1段 待确认"))
+            results += check_engines(
+                "[五十一轮] 「不算无异常」→ exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "缺正文引用" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
             # 8e) sweep 保留 🟡 提示（跨节重复不阻断）
             _cr_write(_cr(["「这是第3段正文」"] * 9, "命中：0 项\n\n需修复："))
             results += check_engines(

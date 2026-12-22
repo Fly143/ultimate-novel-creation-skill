@@ -349,7 +349,7 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
         if name == "text_digest":
             digest_path = project / str(chk.get("digest_file", ".story/text-digests.json"))
             if not digest_path.is_file():
-                # 新架构项目（存在 _state.json）+ require_when_state → 缺账本即硬红：
+                # 项目有 _state.json + require_when_state → 缺账本即硬红：
                 # 防「从未跑 digest」导致指纹层整体失效（核心场景=文件存在但内容不匹配仍严格报错，同 P5 RequireStateFile 逻辑）
                 if chk.get("require_when_state") and (project / "记忆系统" / "_state.json").is_file():
                     errs.append(
@@ -502,7 +502,7 @@ def _quotes(sec: str, min_cjk: int) -> list[str]:
     return out
 
 
-_NEG_BAD = ("并非", "不是", "并不", "但", "不过", "然而", "可是", "却", "除", "唯一", "另", "还", "有", "只")
+_NEG_BAD = ("并非", "不是", "并不", "不算", "但", "不过", "然而", "可是", "却", "除", "唯一", "另", "还", "只")
 _TAIL_PUNCT = "。，；：、！？…— \t"
 
 
@@ -514,7 +514,10 @@ def _negative(sec: str, markers: list[str]) -> bool:
             if post:
                 if not (post.startswith(("（", "(")) and post.rstrip(_TAIL_PUNCT).endswith(("）", ")"))):
                     continue
-                if any(w in re.sub(r"[^\u4e00-\u9fff]", "", post) for w in _NEG_BAD):
+                if len(post) > 14:
+                    continue
+                _inner = re.sub(r"[^\u4e00-\u9fff]", "", post)
+                if len(_inner) > 8 or any(w in _inner for w in _NEG_BAD):
                     continue
             pre_cjk = re.sub(r"[^\u4e00-\u9fff]", "", pre)
             if len(pre_cjk) > 4 or any(w in pre_cjk for w in _NEG_BAD):
@@ -526,7 +529,8 @@ def _negative(sec: str, markers: list[str]) -> bool:
 def check_cold_read(project: Path, nnn: str, chapter: int) -> tuple[list[str], list[str]]:
     """冷读检查硬门禁：只读正文的场面级检查报告。
 
-    要求 9 节齐、每节含正文原句引用（或「无异常」）、结论命中数与需修复条数一致。
+    要求 9 节齐、每节含正文原句引用（或整节「无异常」）、结论命中数与需修复条数一致。
+    否定只认「无异常」类整节结论，不得再接内容（逗号/转折词/括号描述均判缺引用）。
     返回 (错误, 提示)：引用跨节重复只提示不阻断。
     """
     cfg = RULES.get("cold_read")

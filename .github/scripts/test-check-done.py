@@ -799,14 +799,28 @@ def _run(results: list[bool]) -> int:
                 )(run(p, 1, "--require-cold-read", engine=e)),
             )
 
-            # 8) 9 节引同一句 → exit1（跨节引用须不重复）
-            _cr_write(_cr(["「他走进屋子坐下」"] * 9, "命中：0 项\n\n需修复："))
+            # 8) 跨节引用重复 → exit0 + 🟡 提示（不阻断）
+            _cr_write(_cr(["「这是第3段正文」"] * 9, "命中：0 项\n\n需修复："))
             results += check_engines(
-                "[五十一轮] 跨节引用重复 → exit1",
+                "[五十一轮] 引用跨节重复 → exit0 + 提示不阻断",
                 True,
                 lambda e, p=p_cr: (
-                    lambda r: r[0] == 1 and "重复" in r[1]
+                    lambda r: r[0] == 0 and "🟡" in r[1]
                 )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 8b) 「本节无异常」/「无异常（未发现）」→ exit0（含否定词即可，不要求整节等于）
+            _cr_write(_cr(["本节无异常"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 「本节无异常」→ exit0",
+                True,
+                lambda e, p=p_cr: run(p, 1, "--require-cold-read", engine=e)[0] == 0,
+            )
+            _cr_write(_cr(["无异常（未发现）"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 「无异常（未发现）」→ exit0",
+                True,
+                lambda e, p=p_cr: run(p, 1, "--require-cold-read", engine=e)[0] == 0,
             )
 
             # 9) 不带 flag → 缺报告仍 exit0（opt-in，存量项目零影响）

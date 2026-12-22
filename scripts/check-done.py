@@ -102,6 +102,8 @@ def load_rules() -> dict:
                     errs.append(f"task_sheet.{lab} 类型错误")
                 elif typ is list and sub in ("dirs", "required_sections") and not all(isinstance(x, str) for x in ts[sub]):
                     errs.append(f"task_sheet.{lab} 元素须为字符串")
+            if "required_sub_block" in ts and not isinstance(ts["required_sub_block"], str):
+                errs.append("task_sheet.required_sub_block 须为字符串")
     if errs:
         print(f"❌ 规则单源校验失败：{RULES_PATH}（{'；'.join(errs)}）")
         raise SystemExit(1)
@@ -132,7 +134,7 @@ def _init_rules() -> None:
     TASK_SUFFIX = TASK_SHEET["suffix"]
     TASK_SECTIONS = list(TASK_SHEET["required_sections"])
     TASK_ITEM_MARK = TASK_SHEET["required_item_mark"]
-    TASK_SUB_BLOCK = str(TASK_SHEET.get("required_sub_block", "场面调度"))
+    TASK_SUB_BLOCK = str(TASK_SHEET.get("required_sub_block", "场面调度") or "场面调度")
 
 # 章节任务书结构门禁（P0-2）——同为规则单源派生，随 _init_rules 惰性加载
 TASK_SHEET: dict = {}
@@ -500,31 +502,43 @@ def _quotes(sec: str, min_cjk: int) -> list[str]:
     return out
 
 
+_CONTRAST_WORDS = ("但", "不过", "然而", "可是", "却", "除了", "除", "唯一")
+
+
 def _negative(sec: str, markers: list[str]) -> bool:
-    return re.sub(r"[^\u4e00-\u9fff]", "", sec) in markers
+    t = re.sub(r"[^\u4e00-\u9fff]", "", sec)
+    for m in markers:
+        if m not in t or len(t) > len(m) + 8:
+            continue
+        if any(w in t for w in _CONTRAST_WORDS):
+            continue
+        return True
+    return False
 
 
-def check_cold_read(project: Path, nnn: str, chapter: int) -> list[str]:
+def check_cold_read(project: Path, nnn: str, chapter: int) -> tuple[list[str], list[str]]:
     """冷读检查硬门禁：只读正文的场面级检查报告。
 
     要求 9 节齐、每节含正文原句引用（或「无异常」）、结论命中数与需修复条数一致。
+    返回 (错误, 提示)：引用跨节重复只提示不阻断。
     """
     cfg = RULES.get("cold_read")
     if not isinstance(cfg, dict):
-        return ["规则单源缺 cold_read 段"]
+        return (["规则单源缺 cold_read 段"], [])
     rel = str(cfg.get("report_file", "报告/第{nnn}章_冷读检查.md")).replace("{nnn}", nnn)
     p = project / rel
     if not p.is_file():
-        return [f"缺冷读检查报告 {rel}（模板见 templates/冷读检查模板.md）"]
+        return ([f"缺冷读检查报告 {rel}（模板见 templates/冷读检查模板.md）"], [])
     try:
         txt = p.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
-        return [f"冷读报告读取失败 {rel}：{exc}"]
+        return ([f"冷读报告读取失败 {rel}：{exc}"], [])
     body = _read_body(project, nnn, chapter)
     if body is None:
-        return [f"缺本章正文（body_globs 未命中 第{nnn}章_*.txt），无法核对冷读引用"]
+        return ([f"缺本章正文（body_globs 未命中 第{nnn}章_*.txt），无法核对冷读引用"], [])
     flat = _flat(body)
     missing: list[str] = []
+    warns: list[str] = []
     sections: list[tuple[int, str]] = []
     for i in range(1, int(cfg.get("required_sections", 9)) + 1):
         m = re.search(rf"^##\s*{i}[\.、]\s*(.+)$", txt, re.M)
@@ -540,7 +554,9 @@ def check_cold_read(project: Path, nnn: str, chapter: int) -> list[str]:
         if quotes:
             fresh = [q for q in quotes if q not in used]
             if not fresh:
-                missing.append(f"「{i}」节引用句与其他节重复")
+                warns.append(f"「{i}」节引用句与其他节重复（提示，不阻断）")
+                if not any(q in flat for q in quotes):
+                    missing.append(f"「{i}」节引用句未在正文命中")
             elif not any(q in flat for q in fresh):
                 missing.append(f"「{i}」节引用句未在正文命中")
             used.update(quotes)
@@ -557,8 +573,8 @@ def check_cold_read(project: Path, nnn: str, chapter: int) -> list[str]:
         elif int(hit.group(1)) != items:
             missing.append(f"结论命中 {hit.group(1)} 项 ≠ 需修复 {items} 条")
     if missing:
-        return [f"{rel} 不完整（{'；'.join(missing)}）"]
-    return []
+        return ([f"{rel} 不完整（{'；'.join(missing)}）"], warns)
+    return ([], warns)
 
 
 def check_task_sheet(
@@ -705,7 +721,8 @@ def _chapter_gate_errors(project: Path, chapter: int, require_cold_read: bool = 
     errs.extend(check_file_gates(project, chapter))
     errs.extend(check_content_checks(project, chapter))
     if require_cold_read:
-        errs.extend(check_cold_read(project, nnn, chapter))
+        _cr_errs, _cr_warns = check_cold_read(project, nnn, chapter)
+        errs.extend(_cr_errs)
     return errs
 
 
@@ -999,8 +1016,10 @@ def main() -> int:
 
     cold_read_errs: list[str] = []
     if args.require_cold_read:
-        cold_read_errs = check_cold_read(project, nnn, chapter)
+        cold_read_errs, cold_read_warns = check_cold_read(project, nnn, chapter)
         print(f"冷读检查：{'ok' if not cold_read_errs else 'FAIL'}（require-cold-read）")
+        for w in cold_read_warns:
+            print(f"  🟡 {w}")
 
     if cold_read_errs:
         print()

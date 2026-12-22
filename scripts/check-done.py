@@ -722,7 +722,7 @@ def main() -> int:
     parser.add_argument(
         "--require-cold-read",
         action="store_true",
-        help="写后闭环：校验 报告/第NNN章_冷读检查.md 存在且 7 节齐全（缺则 exit1）",
+        help="写后闭环：校验 报告/第NNN章_冷读检查.md 存在且 9 节齐全（缺则 exit1）",
     )
     parser.add_argument(
         "--sweep",

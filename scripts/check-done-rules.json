@@ -128,9 +128,9 @@
   ]
  },
  "cold_read": {
-  "_comment": "冷读检查硬门禁（--require-cold-read 才启用）：只读正文的场面级检查报告；7 节 + 结论命中数。",
+  "_comment": "冷读检查硬门禁（--require-cold-read 才启用）：只读正文的场面级检查报告；9 节（含时间/空间连续性）+ 结论命中数。",
   "report_file": "报告/第{nnn}章_冷读检查.md",
-  "required_sections": 7,
+  "required_sections": 9,
   "min_section_cjk": 10,
   "placeholder_marker": "（填写："
  }

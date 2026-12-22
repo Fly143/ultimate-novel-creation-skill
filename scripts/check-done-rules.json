@@ -126,5 +126,12 @@
     "desc": "机械硬门禁：半角双引号=0、弯引号“”配对相等、正文首行为「第NNN章 标题」（客观可验，替代已废止的文风统计 4.1b/4.1c）"
    }
   ]
+ },
+ "cold_read": {
+  "_comment": "冷读检查硬门禁（--require-cold-read 才启用）：只读正文的场面级检查报告；7 节 + 结论命中数。",
+  "report_file": "报告/第{nnn}章_冷读检查.md",
+  "required_sections": 7,
+  "min_section_cjk": 10,
+  "placeholder_marker": "（填写："
  }
 }

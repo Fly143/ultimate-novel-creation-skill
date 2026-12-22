@@ -51,7 +51,7 @@ version: 9.8.2
 3. 写后流水线 `modules/03_26_功能模块.md` **按序**已执行（不得「先交稿后补」）  
 4. **U 审核结论三态处理**：有 FAIL/建议 → 独立修复子代理（禁止全文重写）；全 PASS → 直接进闭环（写后不再跑文风统计脚本）。**内容级修复后的复核必须全文重读**（不得只做修复点验收），报告须写「场面级检查：全文重读/仅 diff」  
 5. 圣经/摘要 + U 相关 `.done` 齐；新架构项目（存在 `_state.json`）另含 `state` 标记且 `last_committed_chapter ≥ 本章`  
-6. 闭环必需 `.done` 齐全（必需标记清单与 4/5 项计数口径（标记合并后）**唯一权威 = `modules/03_26_功能模块.md` 第七节「.done 闭环条件摘要」**；周期产出与文件门禁 = `check-done` 规则单源 `phase_compress`/`file_gates`，缺则 exit1，周期规格见 `modules/03_26C_周期检查执行规格.md`）**且细纲任务书四段齐、`（必落）` 拍全勾**（03_06 步骤2.6；脚本 `check-done --require-task-sheet`）→ 才可写 `.done_chapter`  
+6. 闭环必需 `.done` 齐全（必需标记清单与 4/5 项计数口径（标记合并后）**唯一权威 = `modules/03_26_功能模块.md` 第七节「.done 闭环条件摘要」**；周期产出与文件门禁 = `check-done` 规则单源 `phase_compress`/`file_gates`，缺则 exit1，周期规格见 `modules/03_26C_周期检查执行规格.md`）**且细纲任务书四段齐、`（必落）` 拍全勾**（03_06 步骤2.6；脚本 `check-done --require-task-sheet`）**且冷读检查报告 7 节齐**（`check-done --require-cold-read`）→ 才可写 `.done_chapter`  
 7. `text_guard` 指纹与最终稿一致（03_26 五·文本指纹；流水线内改稿——修复轮——后已重跑 `digest`；证据 = `.story/text-digests.json` + `text_guard verify`）  
 
 **结束本章时必须输出【第NNN章状态】回执**（正文/字数/写后是否执行/写后机械校验读数/.done 清单/能否写下一章）。
@@ -86,7 +86,7 @@ version: 9.8.2
 **语义边界 / 双验收 / check-done 用法**：唯一权威 = `modules/00_强制执行协议.md`（「语义边界 / 双验收」「客观核验（可选工具）」两节），本文件不复制正文——**改口径只改 00 一处**。
 - **流水线闭环** = 必需 `.done` 齐 + 状态回执（脚本可验）；**写后机械校验达标** = 半角引号=0 / 章标题行 / 前章正文入证（check-done 读数）。
 - **对外汇报硬约定**：回执分列（a）流水线结果（b）机械校验读数 + 写前红线下发确认；禁止只贴 `.done` 或 exit0 冒充通过。
-- 核验命令：`python scripts/check-done.py -p "<项目绝对路径>" -c N --require-task-sheet`（旗标口径、规则单源、逐级判定见 00「客观核验」）。
+- 核验命令：`python scripts/check-done.py -p "<项目绝对路径>" -c N --require-task-sheet --require-cold-read`（旗标口径、规则单源、逐级判定见 00「客观核验」）。
 
 **任务书要写成脚本能认的格式（`### ` 标题 + `- [ ] …（必落）` 勾选项）**：四段标题必须是 `### ` 行、MUST DO 项必须是含 `（必落）` 的列表项——`【TASK】` 正文横幅会被 `check-done --require-task-sheet` 判 `no-section`；段落集合与格式细则以 `templates/章节任务书模板.md` 为权威（03_06 步骤2.6 构造）。**必落项未勾全 → 本章判未完成，不得写 `.done_chapter`。**
 

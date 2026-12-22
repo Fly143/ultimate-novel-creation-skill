@@ -48,6 +48,7 @@ FLAG_MAP = {
     "--include-chapter-done": "-IncludeChapterDone",
     "--allow-non-empty": "-AllowNonEmpty",
     "--require-task-sheet": "-RequireTaskSheet",
+    "--require-cold-read": "-RequireColdRead",
     "--sweep": "-Sweep",
 }
 

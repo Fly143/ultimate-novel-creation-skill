@@ -474,6 +474,43 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
     return errs
 
 
+def check_cold_read(project: Path, nnn: str, chapter: int) -> list[str]:
+    """冷读检查硬门禁（--require-cold-read）：只读正文的场面级检查报告。
+
+    要求 报告/第NNN章_冷读检查.md 存在，7 节齐全且每节有内容，结论含「命中：N 项」。
+    """
+    errs: list[str] = []
+    cfg = RULES.get("cold_read", {}) if isinstance(RULES, dict) else {}
+    rel = str(cfg.get("report_file", "报告/第{nnn}章_冷读检查.md")).replace("{nnn}", nnn).replace("{ch}", str(chapter))
+    p = project / rel
+    if not p.is_file():
+        return [f"缺冷读检查报告 {rel}（只读正文的场面级检查；模板见 templates/冷读检查模板.md）"]
+    try:
+        txt = p.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        return [f"冷读报告读取失败 {rel}：{exc}"]
+    missing: list[str] = []
+    for i in range(1, int(cfg.get("required_sections", 7)) + 1):
+        m = re.search(rf"^##\s*{i}[\.\、]\s*(.+)$", txt, re.M)
+        if not m:
+            missing.append(f"缺「{i}」节")
+            continue
+        start = m.end()
+        nxt = re.search(r"^##\s", txt[start:], re.M)
+        body = txt[start:start + nxt.start()] if nxt else txt[start:]
+        if str(cfg.get("placeholder_marker", "（填写：")) in body:
+            missing.append(f"「{i}」节仍是模板占位")
+        elif len(re.findall(r"[\u4e00-\u9fff]", body)) < int(cfg.get("min_section_cjk", 10)):
+            missing.append(f"「{i}」节内容过短")
+    if "## 结论" not in txt:
+        missing.append("缺「结论」节")
+    elif not re.search(r"命中\s*[：:]\s*\d+", txt):
+        missing.append("结论缺「命中：N 项」")
+    if missing:
+        errs.append(f"{rel} 不完整（{'；'.join(missing)}）")
+    return errs
+
+
 def check_task_sheet(
     project: Path, nnn: str, chapter: int
 ) -> tuple[str, list[str]]:
@@ -683,6 +720,11 @@ def main() -> int:
         help="写后闭环：校验细纲章节任务书四段齐全且必落拍全勾（缺则 exit1）",
     )
     parser.add_argument(
+        "--require-cold-read",
+        action="store_true",
+        help="写后闭环：校验 报告/第NNN章_冷读检查.md 存在且 7 节齐全（缺则 exit1）",
+    )
+    parser.add_argument(
         "--sweep",
         action="store_true",
         help="全量审计：扫描所有已闭环章的标记/报告/状态单/阶段/文件/内容门禁（事后漂移兜底，不需要 --chapter）",
@@ -884,6 +926,19 @@ def main() -> int:
         print("❌ 内容门禁未通过（content_checks）：")
         for m in content_errs:
             print(f"  {m}")
+        return 1
+
+    cold_read_errs: list[str] = []
+    if args.require_cold_read:
+        cold_read_errs = check_cold_read(project, nnn, chapter)
+        print(f"冷读检查：{'ok' if not cold_read_errs else 'FAIL'}（require-cold-read）")
+
+    if cold_read_errs:
+        print()
+        print("❌ 冷读检查未通过（--require-cold-read）：")
+        for m in cold_read_errs:
+            print(f"  {m}")
+        print("修复：按 templates/冷读检查模板.md 补写 报告/第NNN章_冷读检查.md（7 节齐全 + 结论命中数）")
         return 1
 
     if task_errs:

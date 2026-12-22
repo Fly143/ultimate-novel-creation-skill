@@ -118,7 +118,7 @@ CONTENT_CHECKS: list[dict] = []
 
 
 def _init_rules() -> None:
-    global RULES, BASE_MARKS, STATE_MARK, PHASE_COMPRESS, FILE_GATES, CONTENT_CHECKS, TASK_SHEET, TASK_DIRS, TASK_SUFFIX, TASK_SECTIONS, TASK_ITEM_MARK
+    global RULES, BASE_MARKS, STATE_MARK, PHASE_COMPRESS, FILE_GATES, CONTENT_CHECKS, TASK_SHEET, TASK_DIRS, TASK_SUFFIX, TASK_SECTIONS, TASK_ITEM_MARK, TASK_SUB_BLOCK
     RULES = load_rules()
     BASE_MARKS = list(RULES["base_marks"])
     STATE_MARK = RULES.get("state_mark", {})
@@ -132,6 +132,7 @@ def _init_rules() -> None:
     TASK_SUFFIX = TASK_SHEET["suffix"]
     TASK_SECTIONS = list(TASK_SHEET["required_sections"])
     TASK_ITEM_MARK = TASK_SHEET["required_item_mark"]
+    TASK_SUB_BLOCK = str(TASK_SHEET.get("required_sub_block", "场面调度"))
 
 # 章节任务书结构门禁（P0-2）——同为规则单源派生，随 _init_rules 惰性加载
 TASK_SHEET: dict = {}
@@ -139,6 +140,7 @@ TASK_DIRS: list[str] = []
 TASK_SUFFIX: str = ""
 TASK_SECTIONS: list[str] = []
 TASK_ITEM_MARK: str = ""
+TASK_SUB_BLOCK: str = ""
 
 
 def required_marks(chapter: int) -> list[str]:
@@ -499,11 +501,7 @@ def _quotes(sec: str, min_cjk: int) -> list[str]:
 
 
 def _negative(sec: str, markers: list[str]) -> bool:
-    t = re.sub(r"[^\u4e00-\u9fff]", "", sec)
-    for m in markers:
-        if t == m or (len(m) >= 2 and t.startswith(m)):
-            return True
-    return False
+    return re.sub(r"[^\u4e00-\u9fff]", "", sec) in markers
 
 
 def check_cold_read(project: Path, nnn: str, chapter: int) -> list[str]:
@@ -527,6 +525,7 @@ def check_cold_read(project: Path, nnn: str, chapter: int) -> list[str]:
         return [f"缺本章正文（body_globs 未命中 第{nnn}章_*.txt），无法核对冷读引用"]
     flat = _flat(body)
     missing: list[str] = []
+    sections: list[tuple[int, str]] = []
     for i in range(1, int(cfg.get("required_sections", 9)) + 1):
         m = re.search(rf"^##\s*{i}[\.、]\s*(.+)$", txt, re.M)
         if not m:
@@ -534,11 +533,17 @@ def check_cold_read(project: Path, nnn: str, chapter: int) -> list[str]:
             continue
         start = m.end()
         nxt = re.search(r"^##\s", txt[start:], re.M)
-        sec = txt[start:start + nxt.start()] if nxt else txt[start:]
+        sections.append((i, txt[start:start + nxt.start()] if nxt else txt[start:]))
+    used: set[str] = set()
+    for i, sec in sections:
         quotes = _quotes(sec, int(cfg.get("quote_min_cjk", 4)))
         if quotes:
-            if not any(q in flat for q in quotes):
+            fresh = [q for q in quotes if q not in used]
+            if not fresh:
+                missing.append(f"「{i}」节引用句与其他节重复")
+            elif not any(q in flat for q in fresh):
                 missing.append(f"「{i}」节引用句未在正文命中")
+            used.update(quotes)
         elif not _negative(sec, list(cfg.get("negative_markers", []))):
             missing.append(f"「{i}」节缺正文引用或「无异常」结论")
     if "## 结论" not in txt:
@@ -622,6 +627,23 @@ def check_task_sheet(
         return "unchecked", [
             f"任务书校验：漏必落拍 {len(unchecked)}/{len(items)}（写后须全勾，否则本章判未完成）："
             + "；".join(unchecked)
+        ]
+    sub = TASK_SUB_BLOCK
+    sub_start = next(
+        (i for i in range(start + 1, end) if lines[i].strip().startswith(f"#### {sub}")), None
+    )
+    if sub_start is None:
+        return "no-sub-block", [
+            f"任务书校验：MUST DO 块内缺「#### {sub}」子块（写前须填齐座次/站位/台词归属/场合动机/场面级因果/称谓文书/时间空间）→ {sheet_path}"
+        ]
+    sub_end = end
+    for i in range(sub_start + 1, end):
+        if lines[i].strip().startswith("#"):
+            sub_end = i
+            break
+    if not [ln for ln in lines[sub_start + 1:sub_end] if ln.strip().startswith("- ")]:
+        return "no-sub-item", [
+            f"任务书校验：「#### {sub}」子块无清单项（写前须填齐）→ {sheet_path}"
         ]
     return "ok", []
 
@@ -769,7 +791,7 @@ def main() -> int:
     parser.add_argument(
         "--require-cold-read",
         action="store_true",
-        help="写后闭环：校验 报告/第NNN章_冷读检查.md 存在且 9 节齐全（缺则 exit1）",
+        help="写后闭环：校验 报告/第NNN章_冷读检查.md 9 节齐 + 每节引正文原句（须在正文命中、跨节不重复）或「无异常」+ 结论命中数=需修复条数（不符则 exit1）",
     )
     parser.add_argument(
         "--sweep",
@@ -993,7 +1015,7 @@ def main() -> int:
         print("❌ 任务书校验未通过（--require-task-sheet）：")
         for m in task_errs:
             print(f"  {m}")
-        print("修复：补写 细纲/第NNN章_细纲.md 任务书四段并勾选必落拍（模板见 templates/章节任务书模板.md）")
+        print("修复：补写 细纲/第NNN章_细纲.md 任务书四段、MUST DO 块内「#### 场面调度」子块并勾选必落拍（模板见 templates/章节任务书模板.md）")
         return 1
 
     print()

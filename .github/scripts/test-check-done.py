@@ -275,6 +275,7 @@ def write_sheet(
     chapter: int,
     sections: tuple[str, ...] = ("TASK", "GOAL", "MUST DO", "CONTEXT"),
     must_items: tuple[str, ...] = (),
+    sub_items: tuple[str, ...] = ("- 主客/座次：甲方地盘，甲方坐上首",),
     pad: bool = True,
 ) -> None:
     """设定/细纲/第NNN章_细纲.md 任务书区块（P0-2 结构门禁 fixture；仓库真实约定路径）。"""
@@ -293,6 +294,8 @@ def write_sheet(
             continue
         if sec == "MUST DO":
             body = "\n".join(must_items) if must_items else "（无）"
+            if sub_items:
+                body += "\n\n#### 场面调度\n" + "\n".join(sub_items)
             blocks.append(f"### {titles[sec]}\n{body}")
         else:
             blocks.append(f"### {titles[sec]}\n内容占位")
@@ -683,7 +686,27 @@ def _run(results: list[bool]) -> int:
                 lambda e, p=p8: run(p, 1, "--require-task-sheet", engine=e)[0] == 0,
             )
 
-            # 6) 不带 require（默认口径不变）→ 缺任务书仍 exit0
+            # 6) 缺场面调度子块 → exit1
+            write_sheet(p8, 1, must_items=("- [x] 节拍1（必落）",), sub_items=())
+            results += check_engines(
+                "任务书 MUST DO 缺「#### 场面调度」子块 → exit1",
+                True,
+                lambda e, p=p8: (
+                    lambda r: r[0] == 1 and "场面调度" in r[1]
+                )(run(p, 1, "--require-task-sheet", engine=e)),
+            )
+
+            # 7) 场面调度子块无清单项 → exit1
+            write_sheet(p8, 1, must_items=("- [x] 节拍1（必落）",), sub_items=("",))
+            results += check_engines(
+                "任务书「#### 场面调度」子块无清单项 → exit1",
+                True,
+                lambda e, p=p8: (
+                    lambda r: r[0] == 1 and "场面调度" in r[1]
+                )(run(p, 1, "--require-task-sheet", engine=e)),
+            )
+
+            # 8) 不带 require（默认口径不变）→ 缺任务书仍 exit0
             for rel in ("设定/细纲", "细纲"):
                 for f in (p8 / rel).glob("*_细纲.md"):
                     f.unlink()
@@ -756,7 +779,37 @@ def _run(results: list[bool]) -> int:
                 )(run(p, 1, "--require-cold-read", engine=e)),
             )
 
-            # 6) 不带 flag → 缺报告仍 exit0（opt-in，存量项目零影响）
+            # 6) 「无异常，但…」→ exit1（否定须整节成立，不得前缀放行）
+            _cr_write(_cr(_cr_secs[:2] + ["无异常，但第三段甲手里的茶盏乙却端起来了"] + _cr_secs[3:], "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 「无异常，但…」→ exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "缺正文引用" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 7) 单字「无」→ exit1（否定词表不收单字）
+            _cr_write(_cr(["无"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 单字「无」→ exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "缺正文引用" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 8) 9 节引同一句 → exit1（跨节引用须不重复）
+            _cr_write(_cr(["「他走进屋子坐下」"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 跨节引用重复 → exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "重复" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 9) 不带 flag → 缺报告仍 exit0（opt-in，存量项目零影响）
             (p_cr / "报告" / "第001章_冷读检查.md").unlink(missing_ok=True)
             results += check_engines(
                 "[五十一轮] 不带 flag → 缺冷读报告仍 exit0（opt-in）",
@@ -764,7 +817,7 @@ def _run(results: list[bool]) -> int:
                 lambda e, p=p_cr: run(p, 1, "--require-task-sheet", engine=e)[0] == 0,
             )
 
-            # 7) sweep 带 flag → 缺报告 exit1
+            # 10) sweep 带 flag → 缺报告 exit1
             results += check_engines(
                 "[五十一轮] sweep --require-cold-read → 缺报告 exit1",
                 True,

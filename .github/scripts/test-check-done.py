@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check-done 契约回归（维护者工具）。同一 fixture 双跑 py / ps1。
+"""check-done 契约回归（维护者工具）。py 单实现。
 
 用法：
   python .github/scripts/test-check-done.py
@@ -691,6 +691,84 @@ def _run(results: list[bool]) -> int:
                 "默认不带 require → 缺任务书仍 exit0（不回退既有口径）",
                 True,
                 lambda e, p=p8: run(p, 1, engine=e)[0] == 0,
+            )
+
+            # ===== P0 冷读门禁（--require-cold-read：9 节齐 + 引用命中正文 + 命中数=需修复条数）=====
+            p_cr = tmp_path / "pcold"
+            empty_done(p_cr, 1, BASE)
+            write_report(p_cr, 1, GOOD_REPORT)
+            write_body(p_cr, 1, 6)
+            write_sheet(p_cr, 1, must_items=("- [x] 节拍1（必落）",))
+
+            def _cr(secs: list[str], concl: str) -> str:
+                t = "# 第001章 冷读检查\n"
+                for i, s in enumerate(secs, 1):
+                    t += f"\n## {i}. 节{i}\n\n{s}\n"
+                return t + f"\n## 结论\n\n{concl}\n"
+
+            def _cr_write(text: str) -> None:
+                (p_cr / "报告" / "第001章_冷读检查.md").write_text(text, encoding="utf-8")
+
+            _cr_secs = ["无异常"] * 9
+
+            # 1) 缺报告 → exit1
+            results += check_engines(
+                "[五十一轮] 冷读缺报告 → require-cold-read exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "冷读" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 2) 9 节「无异常」+ 命中0 → exit0（合法短否定，不再判内容过短）
+            _cr_write(_cr(_cr_secs, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 9 节无异常+命中0 → exit0",
+                True,
+                lambda e, p=p_cr: run(p, 1, "--require-task-sheet", "--require-cold-read", engine=e)[0] == 0,
+            )
+
+            # 3) 引用句不在正文 → exit1（凑字数不再放行）
+            _cr_write(_cr(["「正文里没有这句话」"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 引用不在正文 → exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "未在正文命中" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 4) 引用命中正文 + 命中1=需修复1条 → exit0
+            _cr_write(_cr(_cr_secs[:8] + ["「这是第3段正文」"], "命中：1 项\n\n需修复：\n- 第3段 站位缺移动过程"))
+            results += check_engines(
+                "[五十一轮] 引用命中正文+命中数=条数 → exit0",
+                True,
+                lambda e, p=p_cr: run(p, 1, "--require-task-sheet", "--require-cold-read", engine=e)[0] == 0,
+            )
+
+            # 5) 命中数 ≠ 需修复条数 → exit1
+            _cr_write(_cr(_cr_secs, "命中：2 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 命中数≠需修复条数 → exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "≠ 需修复" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 6) 不带 flag → 缺报告仍 exit0（opt-in，存量项目零影响）
+            (p_cr / "报告" / "第001章_冷读检查.md").unlink(missing_ok=True)
+            results += check_engines(
+                "[五十一轮] 不带 flag → 缺冷读报告仍 exit0（opt-in）",
+                True,
+                lambda e, p=p_cr: run(p, 1, "--require-task-sheet", engine=e)[0] == 0,
+            )
+
+            # 7) sweep 带 flag → 缺报告 exit1
+            results += check_engines(
+                "[五十一轮] sweep --require-cold-read → 缺报告 exit1",
+                True,
+                lambda e, p=p_cr: run(p, 1, "--sweep", "--require-cold-read", engine=e)[0] == 1,
             )
 
             # ===== P0-3 状态单真源（规格 §六 六条；state_commit 双引擎）=====

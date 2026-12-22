@@ -128,10 +128,16 @@
   ]
  },
  "cold_read": {
-  "_comment": "冷读检查硬门禁（--require-cold-read 才启用）：只读正文的场面级检查报告；9 节（含时间/空间连续性）+ 结论命中数。",
+  "_comment": "冷读检查硬门禁（--require-cold-read 才启用）：报告/第{nnn}章_冷读检查.md 须 9 节齐、每节含可在本章正文命中的原句引用（或「无异常」结论）、结论「命中：N 项」与需修复条数一致。",
   "report_file": "报告/第{nnn}章_冷读检查.md",
   "required_sections": 9,
-  "min_section_cjk": 10,
-  "placeholder_marker": "（填写："
+  "quote_min_cjk": 4,
+  "negative_markers": [
+   "无异常",
+   "无问题",
+   "未见异常",
+   "无命中",
+   "无"
+  ]
  }
 }

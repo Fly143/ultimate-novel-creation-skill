@@ -18,6 +18,7 @@
    "CONTEXT"
   ],
   "required_item_mark": "（必落）",
+  "required_sub_block": "场面调度",
   "dirs": [
    "设定/细纲",
    "细纲"
@@ -125,6 +126,18 @@
     "require_title_line": true,
     "desc": "机械硬门禁：半角双引号=0、弯引号“”配对相等、正文首行为「第NNN章 标题」（客观可验，替代已废止的文风统计 4.1b/4.1c）"
    }
+  ]
+ },
+ "cold_read": {
+  "_comment": "冷读检查硬门禁（--require-cold-read 才启用）：报告/第{nnn}章_冷读检查.md 须 9 节齐、每节含可在本章正文命中的原句引用（跨节重复只提示；或整节结论为「无异常」类否定）、结论「命中：N 项」与需修复条数一致。",
+  "report_file": "报告/第{nnn}章_冷读检查.md",
+  "required_sections": 9,
+  "quote_min_cjk": 4,
+  "negative_markers": [
+   "无异常",
+   "无问题",
+   "未见异常",
+   "无命中"
   ]
  }
 }

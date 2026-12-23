@@ -17,6 +17,7 @@
   python scripts/check-done.py -p . -c 12 --soft-report
   python scripts/check-done.py -p . -c 12 --allow-non-empty
   python scripts/check-done.py -p . -c 12 --require-task-sheet   # 写后闭环：校验细纲任务书四段+必落拍全勾
+  python scripts/check-done.py -p . -c 12 --require-cold-read    # 写后闭环：校验冷读报告 9 节齐+引用命中正文
   python scripts/check-done.py -p . --sweep                      # 全量审计：扫描所有已闭环章（事后漂移兜底）
 
 退出码：0=必需空标记齐且默认硬校验通过；1=缺标记/非空/路径错误/硬校验失败/参数错误（与 ps1 一致，仅 0/1）。
@@ -101,6 +102,8 @@ def load_rules() -> dict:
                     errs.append(f"task_sheet.{lab} 类型错误")
                 elif typ is list and sub in ("dirs", "required_sections") and not all(isinstance(x, str) for x in ts[sub]):
                     errs.append(f"task_sheet.{lab} 元素须为字符串")
+            if "required_sub_block" in ts and not isinstance(ts["required_sub_block"], str):
+                errs.append("task_sheet.required_sub_block 须为字符串")
     if errs:
         print(f"❌ 规则单源校验失败：{RULES_PATH}（{'；'.join(errs)}）")
         raise SystemExit(1)
@@ -117,7 +120,7 @@ CONTENT_CHECKS: list[dict] = []
 
 
 def _init_rules() -> None:
-    global RULES, BASE_MARKS, STATE_MARK, PHASE_COMPRESS, FILE_GATES, CONTENT_CHECKS, TASK_SHEET, TASK_DIRS, TASK_SUFFIX, TASK_SECTIONS, TASK_ITEM_MARK
+    global RULES, BASE_MARKS, STATE_MARK, PHASE_COMPRESS, FILE_GATES, CONTENT_CHECKS, TASK_SHEET, TASK_DIRS, TASK_SUFFIX, TASK_SECTIONS, TASK_ITEM_MARK, TASK_SUB_BLOCK
     RULES = load_rules()
     BASE_MARKS = list(RULES["base_marks"])
     STATE_MARK = RULES.get("state_mark", {})
@@ -131,6 +134,7 @@ def _init_rules() -> None:
     TASK_SUFFIX = TASK_SHEET["suffix"]
     TASK_SECTIONS = list(TASK_SHEET["required_sections"])
     TASK_ITEM_MARK = TASK_SHEET["required_item_mark"]
+    TASK_SUB_BLOCK = str(TASK_SHEET.get("required_sub_block", "场面调度") or "场面调度")
 
 # 章节任务书结构门禁（P0-2）——同为规则单源派生，随 _init_rules 惰性加载
 TASK_SHEET: dict = {}
@@ -138,6 +142,7 @@ TASK_DIRS: list[str] = []
 TASK_SUFFIX: str = ""
 TASK_SECTIONS: list[str] = []
 TASK_ITEM_MARK: str = ""
+TASK_SUB_BLOCK: str = ""
 
 
 def required_marks(chapter: int) -> list[str]:
@@ -344,14 +349,14 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
         if name == "text_digest":
             digest_path = project / str(chk.get("digest_file", ".story/text-digests.json"))
             if not digest_path.is_file():
-                # 新架构项目（存在 _state.json）+ require_when_state → 缺账本即硬红：
+                # 项目有 _state.json + require_when_state → 缺账本即硬红：
                 # 防「从未跑 digest」导致指纹层整体失效（核心场景=文件存在但内容不匹配仍严格报错，同 P5 RequireStateFile 逻辑）
                 if chk.get("require_when_state") and (project / "记忆系统" / "_state.json").is_file():
                     errs.append(
-                        f"内容门禁 text_digest：新架构项目（存在 _state.json）缺指纹账本 {digest_path}"
+                        f"内容门禁 text_digest：缺指纹账本 {digest_path}"
                         f"（防改稿未刷指纹失去防线）→ 先跑 text_guard digest --chapter N 生成账本{suffix}"
                     )
-                continue  # 旧架构项目无 state 文件：维持跳过
+                continue
             try:
                 data = json.loads(digest_path.read_text(encoding="utf-8-sig"))
             except (OSError, json.JSONDecodeError) as exc:
@@ -378,7 +383,7 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
 
         elif name == "state_consistency":
             if chk.get("require_state_file", True) and not (project / "记忆系统" / "_state.json").is_file():
-                continue  # 旧项目无 _state.json → 走旧路径，跳过
+                continue
             import subprocess as _sp, sys as _sys
             script = Path(__file__).resolve().parent / "state_commit.py"
             try:
@@ -474,6 +479,115 @@ def check_content_checks(project: Path, chapter: int) -> list[str]:
     return errs
 
 
+def _flat(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+def _read_body(project: Path, nnn: str, chapter: int) -> str | None:
+    for pat in RULES.get("body_globs", []):
+        for hit in sorted(project.glob(pat.replace("{nnn}", nnn).replace("{ch}", str(chapter)))):
+            try:
+                return hit.read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeDecodeError):
+                continue
+    return None
+
+
+def _quotes(sec: str, min_cjk: int) -> list[str]:
+    out: list[str] = []
+    for m in re.finditer(r"[「“]([^」”]{1,40})[」”]", sec):
+        q = _flat(m.group(1))
+        if len(re.findall(r"[\u4e00-\u9fff]", q)) >= min_cjk:
+            out.append(q)
+    return out
+
+
+_NEG_BAD = ("并非", "不是", "并不", "不算", "但", "不过", "然而", "可是", "却", "除", "唯一", "另", "还", "只")
+_NEG_Q = r"(?:未发现|未见异常|未见|无异常|无问题|没有异常|暂无|已核对|核对无误)"
+_NEG_OK_RE = re.compile(rf"^{_NEG_Q}(?:异常|问题|情况|无|{_NEG_Q})?$")
+_TAIL_PUNCT = "。，；：、！？…— \t"
+
+
+def _negative(sec: str, markers: list[str]) -> bool:
+    t = sec.strip()
+    for m in markers:
+        for mt in re.finditer(re.escape(m), t):
+            pre, post = t[:mt.start()], t[mt.end():].strip(_TAIL_PUNCT)
+            if post:
+                if not (post.startswith(("（", "(")) and post.rstrip(_TAIL_PUNCT).endswith(("）", ")"))):
+                    continue
+                _inner = re.sub(r"[^\u4e00-\u9fff]", "", post)
+                if _inner != "无" and not _NEG_OK_RE.match(_inner):
+                    continue
+            pre_cjk = re.sub(r"[^\u4e00-\u9fff]", "", pre)
+            if len(pre_cjk) > 4 or any(w in pre_cjk for w in _NEG_BAD):
+                continue
+            return True
+    return False
+
+
+def check_cold_read(project: Path, nnn: str, chapter: int) -> tuple[list[str], list[str]]:
+    """冷读检查硬门禁：只读正文的场面级检查报告。
+
+    要求 9 节齐、每节含正文原句引用（或整节「无异常」）、结论命中数与需修复条数一致。
+    否定只认「无异常」类整节结论；括号内只允许限定词（未发现/无/没有异常/无异常等），不得接问题描述。
+    返回 (错误, 提示)：引用跨节重复只提示不阻断。
+    """
+    cfg = RULES.get("cold_read")
+    if not isinstance(cfg, dict):
+        return (["规则单源缺 cold_read 段"], [])
+    rel = str(cfg.get("report_file", "报告/第{nnn}章_冷读检查.md")).replace("{nnn}", nnn)
+    p = project / rel
+    if not p.is_file():
+        return ([f"缺冷读检查报告 {rel}（模板见 templates/冷读检查模板.md）"], [])
+    try:
+        txt = p.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        return ([f"冷读报告读取失败 {rel}：{exc}"], [])
+    body = _read_body(project, nnn, chapter)
+    if body is None:
+        return ([f"缺本章正文（body_globs 未命中 第{nnn}章_*.txt），无法核对冷读引用"], [])
+    flat = _flat(body)
+    missing: list[str] = []
+    warns: list[str] = []
+    sections: list[tuple[int, str]] = []
+    for i in range(1, int(cfg.get("required_sections", 9)) + 1):
+        m = re.search(rf"^##\s*{i}[\.、]\s*(.+)$", txt, re.M)
+        if not m:
+            missing.append(f"缺「{i}」节")
+            continue
+        start = m.end()
+        nxt = re.search(r"^##\s", txt[start:], re.M)
+        sections.append((i, txt[start:start + nxt.start()] if nxt else txt[start:]))
+    used: set[str] = set()
+    for i, sec in sections:
+        quotes = _quotes(sec, int(cfg.get("quote_min_cjk", 4)))
+        if quotes:
+            fresh = [q for q in quotes if q not in used]
+            if not fresh:
+                warns.append(f"「{i}」节引用句与其他节重复（提示，不阻断）")
+                if not any(q in flat for q in quotes):
+                    missing.append(f"「{i}」节引用句未在正文命中")
+            elif not any(q in flat for q in fresh):
+                missing.append(f"「{i}」节引用句未在正文命中")
+            used.update(quotes)
+        elif not _negative(sec, list(cfg.get("negative_markers", []))):
+            missing.append(f"「{i}」节缺正文引用或「无异常」结论")
+    if "## 结论" not in txt:
+        missing.append("缺「结论」节")
+    else:
+        concl = txt[txt.index("## 结论"):]
+        hit = re.search(r"命中\s*[：:]\s*(\d+)", concl)
+        items = len(re.findall(r"^\s*(?:[-*]|\d+[.、])\s", concl, re.M))
+        if not hit:
+            missing.append("结论缺「命中：N 项」")
+        elif int(hit.group(1)) != items:
+            missing.append(f"结论命中 {hit.group(1)} 项 ≠ 需修复 {items} 条")
+    if missing:
+        return ([f"{rel} 不完整（{'；'.join(missing)}）"], warns)
+    return ([], warns)
+
+
 def check_task_sheet(
     project: Path, nnn: str, chapter: int
 ) -> tuple[str, list[str]]:
@@ -541,6 +655,23 @@ def check_task_sheet(
             f"任务书校验：漏必落拍 {len(unchecked)}/{len(items)}（写后须全勾，否则本章判未完成）："
             + "；".join(unchecked)
         ]
+    sub = TASK_SUB_BLOCK
+    sub_start = next(
+        (i for i in range(start + 1, end) if lines[i].strip().startswith(f"#### {sub}")), None
+    )
+    if sub_start is None:
+        return "no-sub-block", [
+            f"任务书校验：MUST DO 块内缺「#### {sub}」子块（写前须填齐座次/站位/台词归属/场合动机/场面级因果/称谓文书/时间空间）→ {sheet_path}"
+        ]
+    sub_end = end
+    for i in range(sub_start + 1, end):
+        if lines[i].strip().startswith("#"):
+            sub_end = i
+            break
+    if not [ln for ln in lines[sub_start + 1:sub_end] if ln.strip().startswith("- ")]:
+        return "no-sub-item", [
+            f"任务书校验：「#### {sub}」子块无清单项（写前须填齐）→ {sheet_path}"
+        ]
     return "ok", []
 
 
@@ -562,8 +693,8 @@ def _classify_marks(
     return present, nonempty, missing
 
 
-def _chapter_gate_errors(project: Path, chapter: int) -> list[str]:
-    """单章全量门禁错误（sweep 口径）：标记 + chapter.done + 报告 + 状态单 + 阶段/文件/内容门禁。"""
+def _chapter_gate_errors(project: Path, chapter: int, require_cold_read: bool = False) -> tuple[list[str], list[str]]:
+    """单章全量门禁错误（sweep 口径）：标记 + chapter.done + 报告 + 状态单 + 阶段/文件/内容门禁 + 冷读。"""
     errs: list[str] = []
     nnn = f"{chapter:03d}"
     done_dir = project / ".done"
@@ -600,7 +731,12 @@ def _chapter_gate_errors(project: Path, chapter: int) -> list[str]:
     errs.extend(check_phase_compress(project, chapter))
     errs.extend(check_file_gates(project, chapter))
     errs.extend(check_content_checks(project, chapter))
-    return errs
+    warns: list[str] = []
+    if require_cold_read:
+        _cr_errs, _cr_warns = check_cold_read(project, nnn, chapter)
+        errs.extend(_cr_errs)
+        warns.extend(_cr_warns)
+    return errs, warns
 
 
 def _scan_chapters(project: Path) -> list[int]:
@@ -627,7 +763,7 @@ def _scan_chapters(project: Path) -> list[int]:
     return sorted(chs)
 
 
-def sweep_project(project: Path) -> int:
+def sweep_project(project: Path, require_cold_read: bool = False) -> int:
     """--sweep：全量审计所有已闭环章（事后漂移兜底：改稿/删档案/删摘要不再逃逸核验）。"""
     chs = _scan_chapters(project)
     if not chs:
@@ -635,16 +771,23 @@ def sweep_project(project: Path) -> int:
         return 0
     print(f"【check-done --sweep】项目={project} 扫描 {len(chs)} 章（.done ∪ 正文）")
     all_errs: list[str] = []
+    all_warns: list[str] = []
     for ch in chs:
-        errs = _chapter_gate_errors(project, ch)
+        errs, warns = _chapter_gate_errors(project, ch, require_cold_read)
         if errs:
             all_errs.append(f"第{ch}章：" + "；".join(errs))
+        for w in warns:
+            all_warns.append(f"第{ch}章：{w}")
+    if all_warns:
+        print(f"🟡 sweep 提示 {len(all_warns)} 条（不阻断）：")
+        for w in all_warns[:50]:
+            print(f"  {w}")
     if all_errs:
         print(f"❌ sweep 发现 {len(all_errs)} 章异常（上限显示 50 条）：")
         for e in all_errs[:50]:
             print(f"  {e}")
         return 1
-    print(f"✅ sweep 通过：{len(chs)} 章全部有效（标记/报告/状态单/阶段/文件/内容门禁）")
+    print(f"✅ sweep 通过：{len(chs)} 章全部有效（标记/报告/状态单/阶段/文件/内容门禁/冷读）")
     return 0
 
 
@@ -683,6 +826,11 @@ def main() -> int:
         help="写后闭环：校验细纲章节任务书四段齐全且必落拍全勾（缺则 exit1）",
     )
     parser.add_argument(
+        "--require-cold-read",
+        action="store_true",
+        help="写后闭环：校验 报告/第NNN章_冷读检查.md 9 节齐 + 每节引正文原句（须在正文命中；跨节重复只提示）或「无异常」+ 结论命中数=需修复条数（不符则 exit1）",
+    )
+    parser.add_argument(
         "--sweep",
         action="store_true",
         help="全量审计：扫描所有已闭环章的标记/报告/状态单/阶段/文件/内容门禁（事后漂移兜底，不需要 --chapter）",
@@ -710,7 +858,7 @@ def main() -> int:
 
     if args.sweep:
         _init_rules()  # sweep 也走规则单源（阶段/文件/内容门禁同口径）
-        return sweep_project(project)
+        return sweep_project(project, args.require_cold_read)
 
     done_dir = project / ".done"
     if not done_dir.is_dir():
@@ -886,12 +1034,27 @@ def main() -> int:
             print(f"  {m}")
         return 1
 
+    cold_read_errs: list[str] = []
+    if args.require_cold_read:
+        cold_read_errs, cold_read_warns = check_cold_read(project, nnn, chapter)
+        print(f"冷读检查：{'ok' if not cold_read_errs else 'FAIL'}（require-cold-read）")
+        for w in cold_read_warns:
+            print(f"  🟡 {w}")
+
+    if cold_read_errs:
+        print()
+        print("❌ 冷读检查未通过（--require-cold-read）：")
+        for m in cold_read_errs:
+            print(f"  {m}")
+        print("修复：按 templates/冷读检查模板.md 补写 报告/第NNN章_冷读检查.md（9 节齐 + 每节引正文原句或「无异常」+ 结论命中数）")
+        return 1
+
     if task_errs:
         print()
         print("❌ 任务书校验未通过（--require-task-sheet）：")
         for m in task_errs:
             print(f"  {m}")
-        print("修复：补写 细纲/第NNN章_细纲.md 任务书四段并勾选必落拍（模板见 templates/章节任务书模板.md）")
+        print("修复：补写 细纲/第NNN章_细纲.md 任务书四段、MUST DO 块内「#### 场面调度」子块并勾选必落拍（模板见 templates/章节任务书模板.md）")
         return 1
 
     print()

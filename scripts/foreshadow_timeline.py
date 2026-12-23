@@ -3,7 +3,7 @@
 """foreshadow_timeline.py —— 伏笔时间线可视化渲染（MU-1，P3-21）。
 
 数据源（自动选择）：
-  1. 新架构：记忆系统/_state.json 的 foreshadow（planted_ch/planned_resolve_ch/resolved_ch/priority）
+  1. 记忆系统/_state.json 的 foreshadow（planted_ch/planned_resolve_ch/resolved_ch/priority）
   2. 旧项目：记忆系统/圣经/伏笔清单.md 表格（表头含「首现+状态」；列名含 首现/预期回收）
 产物：记忆系统/圣经/伏笔时间线.md —— 过期未回收点名 + 三段状态表 + Mermaid gantt 时间线。
 Mermaid 把第 N 章映射为 2000-01-01 起第 N 天；过期=crit(红)、临近=active(蓝)、已回收=done(灰)。

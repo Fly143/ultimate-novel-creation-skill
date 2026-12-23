@@ -503,6 +503,7 @@ def _quotes(sec: str, min_cjk: int) -> list[str]:
 
 
 _NEG_BAD = ("并非", "不是", "并不", "不算", "但", "不过", "然而", "可是", "却", "除", "唯一", "另", "还", "只")
+_NEG_OK = ("无", "未发现", "未见", "未见异常", "无异常", "没有异常", "无问题", "暂无", "未发现问题", "无异常项", "核对无误", "已核对")
 _TAIL_PUNCT = "。，；：、！？…— \t"
 
 
@@ -514,10 +515,8 @@ def _negative(sec: str, markers: list[str]) -> bool:
             if post:
                 if not (post.startswith(("（", "(")) and post.rstrip(_TAIL_PUNCT).endswith(("）", ")"))):
                     continue
-                if len(post) > 14:
-                    continue
                 _inner = re.sub(r"[^\u4e00-\u9fff]", "", post)
-                if len(_inner) > 8 or any(w in _inner for w in _NEG_BAD):
+                if _inner not in _NEG_OK:
                     continue
             pre_cjk = re.sub(r"[^\u4e00-\u9fff]", "", pre)
             if len(pre_cjk) > 4 or any(w in pre_cjk for w in _NEG_BAD):
@@ -530,7 +529,7 @@ def check_cold_read(project: Path, nnn: str, chapter: int) -> tuple[list[str], l
     """冷读检查硬门禁：只读正文的场面级检查报告。
 
     要求 9 节齐、每节含正文原句引用（或整节「无异常」）、结论命中数与需修复条数一致。
-    否定只认「无异常」类整节结论，不得再接内容（逗号/转折词/括号描述均判缺引用）。
+    否定只认「无异常」类整节结论；括号内只允许限定词（未发现/无/没有异常/无异常等），不得接问题描述。
     返回 (错误, 提示)：引用跨节重复只提示不阻断。
     """
     cfg = RULES.get("cold_read")

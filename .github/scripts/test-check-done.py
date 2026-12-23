@@ -904,6 +904,32 @@ def _run(results: list[bool]) -> int:
                 )(run(p, 1, "--require-cold-read", engine=e)),
             )
 
+            # 8k) 前缀 + 自由文本（注入窗口）→ exit1
+            _cr_write(_cr(["无异常（无异常甲站位不清）"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 「无异常（无异常甲站位不清）」→ exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "缺正文引用" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+            _cr_write(_cr(["无异常（未发现甲站位不清）"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 「无异常（未发现甲站位不清）」→ exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "缺正文引用" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
+            )
+
+            # 8l) 双限定词（无异常，未发现）→ exit0
+            _cr_write(_cr(["无异常（无异常，未发现）"] * 9, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 「无异常（无异常，未发现）」→ exit0",
+                True,
+                lambda e, p=p_cr: run(p, 1, "--require-cold-read", engine=e)[0] == 0,
+            )
+
             # 8e) sweep 保留 🟡 提示（跨节重复不阻断）
             _cr_write(_cr(["「这是第3段正文」"] * 9, "命中：0 项\n\n需修复："))
             results += check_engines(

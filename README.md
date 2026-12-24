@@ -2,7 +2,7 @@
 
 本技能是**内容包**：加载后是否被严格执行，取决于宿主 agent 能否按流程调用文件与脚本。
 
-1. 把仓库根目录的 [system_prompt.md](system_prompt.md) 整段复制为 system prompt。
+1. 把仓库根目录的 [system_prompt.md](system_prompt.md) 整段复制为 system prompt，或者项目根目录的agents.md，如"D:\小说\AGENTS.md"
 2. **开始创作**：说「写小说」「继续」或任一触发词，技能会按场景路由引导。
 > 所有流程约束（强制执行协议、写后流水线、记忆系统维护等）都以技能文件为准；system prompt 只负责让宿主 agent 强制遵守它们。
 

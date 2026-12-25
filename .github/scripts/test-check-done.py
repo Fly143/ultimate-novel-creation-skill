@@ -743,7 +743,7 @@ def _run(results: list[bool]) -> int:
                 )(run(p, 1, "--require-cold-read", engine=e)),
             )
 
-            # 2) 9 节「无异常」+ 命中0 → exit0（合法短否定，不再判内容过短）
+            # 2) 11 节「无异常」+ 命中0 → exit0（合法短否定，不再判内容过短）
             _cr_write(_cr(_cr_secs, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 11 节无异常+命中0 → exit0",

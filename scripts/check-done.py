@@ -17,7 +17,7 @@
   python scripts/check-done.py -p . -c 12 --soft-report
   python scripts/check-done.py -p . -c 12 --allow-non-empty
   python scripts/check-done.py -p . -c 12 --require-task-sheet   # 写后闭环：校验细纲任务书四段+必落拍全勾
-  python scripts/check-done.py -p . -c 12 --require-cold-read    # 写后闭环：校验冷读报告 9 节齐+引用命中正文
+  python scripts/check-done.py -p . -c 12 --require-cold-read    # 写后闭环：校验冷读报告 11 节齐+引用命中正文
   python scripts/check-done.py -p . --sweep                      # 全量审计：扫描所有已闭环章（事后漂移兜底）
 
 退出码：0=必需空标记齐且默认硬校验通过；1=缺标记/非空/路径错误/硬校验失败/参数错误（与 ps1 一致，仅 0/1）。
@@ -828,7 +828,7 @@ def main() -> int:
     parser.add_argument(
         "--require-cold-read",
         action="store_true",
-        help="写后闭环：校验 报告/第NNN章_冷读检查.md 9 节齐 + 每节引正文原句（须在正文命中；跨节重复只提示）或「无异常」+ 结论命中数=需修复条数（不符则 exit1）",
+        help="写后闭环：校验 报告/第NNN章_冷读检查.md 11 节齐 + 每节引正文原句（须在正文命中；跨节重复只提示）或「无异常」+ 结论命中数=需修复条数（不符则 exit1）",
     )
     parser.add_argument(
         "--sweep",

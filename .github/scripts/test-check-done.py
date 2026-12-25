@@ -716,7 +716,7 @@ def _run(results: list[bool]) -> int:
                 lambda e, p=p8: run(p, 1, engine=e)[0] == 0,
             )
 
-            # ===== P0 冷读门禁（--require-cold-read：9 节齐 + 引用命中正文 + 命中数=需修复条数）=====
+            # ===== P0 冷读门禁（--require-cold-read：11 节齐 + 引用命中正文 + 命中数=需修复条数）=====
             p_cr = tmp_path / "pcold"
             empty_done(p_cr, 1, BASE)
             write_report(p_cr, 1, GOOD_REPORT)
@@ -732,7 +732,7 @@ def _run(results: list[bool]) -> int:
             def _cr_write(text: str) -> None:
                 (p_cr / "报告" / "第001章_冷读检查.md").write_text(text, encoding="utf-8")
 
-            _cr_secs = ["无异常"] * 9
+            _cr_secs = ["无异常"] * 11
 
             # 1) 缺报告 → exit1
             results += check_engines(
@@ -746,13 +746,13 @@ def _run(results: list[bool]) -> int:
             # 2) 9 节「无异常」+ 命中0 → exit0（合法短否定，不再判内容过短）
             _cr_write(_cr(_cr_secs, "命中：0 项\n\n需修复："))
             results += check_engines(
-                "[五十一轮] 9 节无异常+命中0 → exit0",
+                "[五十一轮] 11 节无异常+命中0 → exit0",
                 True,
                 lambda e, p=p_cr: run(p, 1, "--require-task-sheet", "--require-cold-read", engine=e)[0] == 0,
             )
 
             # 3) 引用句不在正文 → exit1（凑字数不再放行）
-            _cr_write(_cr(["「正文里没有这句话」"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["「正文里没有这句话」"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 引用不在正文 → exit1",
                 True,
@@ -762,7 +762,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 4) 引用命中正文 + 命中1=需修复1条 → exit0
-            _cr_write(_cr(_cr_secs[:8] + ["「这是第3段正文」"], "命中：1 项\n\n需修复：\n- 第3段 站位缺移动过程"))
+            _cr_write(_cr(_cr_secs[:10] + ["「这是第3段正文」"], "命中：1 项\n\n需修复：\n- 第3段 站位缺移动过程"))
             results += check_engines(
                 "[五十一轮] 引用命中正文+命中数=条数 → exit0",
                 True,
@@ -790,7 +790,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 7) 单字「无」→ exit1（否定词表不收单字）
-            _cr_write(_cr(["无"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 单字「无」→ exit1",
                 True,
@@ -800,7 +800,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8) 跨节引用重复 → exit0 + 🟡 提示（不阻断）
-            _cr_write(_cr(["「这是第3段正文」"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["「这是第3段正文」"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 引用跨节重复 → exit0 + 提示不阻断",
                 True,
@@ -810,13 +810,13 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8b) 「本节无异常」/「无异常（未发现）」→ exit0（含否定词即可，不要求整节等于）
-            _cr_write(_cr(["本节无异常"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["本节无异常"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「本节无异常」→ exit0",
                 True,
                 lambda e, p=p_cr: run(p, 1, "--require-cold-read", engine=e)[0] == 0,
             )
-            _cr_write(_cr(["无异常（未发现）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（未发现）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（未发现）」→ exit0",
                 True,
@@ -824,7 +824,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8c) 否定 + 真问题（无转折词、非括号）→ exit1
-            _cr_write(_cr(["无异常甲端走了茶"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常甲端走了茶"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常甲端走了茶」→ exit1",
                 True,
@@ -834,7 +834,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8d) 否定词前缀反转（并非无异常）→ exit1
-            _cr_write(_cr(["并非无异常"] * 9, "命中：1 项\n\n需修复：\n- 第1段 待确认"))
+            _cr_write(_cr(["并非无异常"] * 11, "命中：1 项\n\n需修复：\n- 第1段 待确认"))
             results += check_engines(
                 "[五十一轮] 「并非无异常」→ exit1",
                 True,
@@ -844,7 +844,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8f) 否定 + 长括号描述 → exit1（括号也须短）
-            _cr_write(_cr(["无异常（第三段甲手里的茶盏其实是乙的，站位不清）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（第三段甲手里的茶盏其实是乙的，站位不清）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（长描述）」→ exit1",
                 True,
@@ -854,7 +854,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8g) 否定前缀反转（不算无异常）→ exit1
-            _cr_write(_cr(["不算无异常"] * 9, "命中：1 项\n\n需修复：\n- 第1段 待确认"))
+            _cr_write(_cr(["不算无异常"] * 11, "命中：1 项\n\n需修复：\n- 第1段 待确认"))
             results += check_engines(
                 "[五十一轮] 「不算无异常」→ exit1",
                 True,
@@ -864,7 +864,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8h) 否定 + 短问题括号（非限定词）→ exit1
-            _cr_write(_cr(["无异常（有异常）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（有异常）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（有异常）」→ exit1",
                 True,
@@ -872,7 +872,7 @@ def _run(results: list[bool]) -> int:
                     lambda r: r[0] == 1 and "缺正文引用" in r[1]
                 )(run(p, 1, "--require-cold-read", engine=e)),
             )
-            _cr_write(_cr(["无异常（问题：甲站位不清）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（问题：甲站位不清）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（问题：…）」→ exit1",
                 True,
@@ -882,20 +882,20 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8i) 限定词变体（前缀匹配 + 长度上限）→ exit0
-            _cr_write(_cr(["无异常（未发现异常）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（未发现异常）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（未发现异常）」→ exit0",
                 True,
                 lambda e, p=p_cr: run(p, 1, "--require-cold-read", engine=e)[0] == 0,
             )
-            _cr_write(_cr(["无异常（未发现，无）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（未发现，无）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（未发现，无）」→ exit0",
                 True,
                 lambda e, p=p_cr: run(p, 1, "--require-cold-read", engine=e)[0] == 0,
             )
             # 8j) 前缀 + 超长内容 → exit1
-            _cr_write(_cr(["无异常（未发现问题甲站位不清）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（未发现问题甲站位不清）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（未发现问题甲站位不清）」→ exit1",
                 True,
@@ -905,7 +905,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8k) 前缀 + 自由文本（注入窗口）→ exit1
-            _cr_write(_cr(["无异常（无异常甲站位不清）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（无异常甲站位不清）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（无异常甲站位不清）」→ exit1",
                 True,
@@ -913,7 +913,7 @@ def _run(results: list[bool]) -> int:
                     lambda r: r[0] == 1 and "缺正文引用" in r[1]
                 )(run(p, 1, "--require-cold-read", engine=e)),
             )
-            _cr_write(_cr(["无异常（未发现甲站位不清）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（未发现甲站位不清）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（未发现甲站位不清）」→ exit1",
                 True,
@@ -923,7 +923,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8l) 双限定词（无异常，未发现）→ exit0
-            _cr_write(_cr(["无异常（无异常，未发现）"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["无异常（无异常，未发现）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（无异常，未发现）」→ exit0",
                 True,
@@ -931,7 +931,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8e) sweep 保留 🟡 提示（跨节重复不阻断）
-            _cr_write(_cr(["「这是第3段正文」"] * 9, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["「这是第3段正文」"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] sweep 保留跨节重复 🟡 提示",
                 True,

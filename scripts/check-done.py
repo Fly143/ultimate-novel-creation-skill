@@ -529,7 +529,7 @@ def _negative(sec: str, markers: list[str]) -> bool:
 def check_cold_read(project: Path, nnn: str, chapter: int) -> tuple[list[str], list[str]]:
     """冷读检查硬门禁：只读正文的场面级检查报告。
 
-    要求 9 节齐、每节含正文原句引用（或整节「无异常」）、结论命中数与需修复条数一致。
+    要求 11 节齐、每节含正文原句引用（或整节「无异常」）、结论命中数与需修复条数一致。
     否定只认「无异常」类整节结论；括号内只允许限定词（未发现/无/没有异常/无异常等），不得接问题描述。
     返回 (错误, 提示)：引用跨节重复只提示不阻断。
     """
@@ -1046,7 +1046,7 @@ def main() -> int:
         print("❌ 冷读检查未通过（--require-cold-read）：")
         for m in cold_read_errs:
             print(f"  {m}")
-        print("修复：按 templates/冷读检查模板.md 补写 报告/第NNN章_冷读检查.md（9 节齐 + 每节引正文原句或「无异常」+ 结论命中数）")
+        print("修复：按 templates/冷读检查模板.md 补写 报告/第NNN章_冷读检查.md（11 节齐 + 每节引正文原句或「无异常」+ 结论命中数）")
         return 1
 
     if task_errs:

@@ -732,7 +732,7 @@ def _run(results: list[bool]) -> int:
             def _cr_write(text: str) -> None:
                 (p_cr / "报告" / "第001章_冷读检查.md").write_text(text, encoding="utf-8")
 
-            _cr_secs = ["无异常"] * 11
+            _cr_secs = ["「这是第3段正文」无异常"] * 11
 
             # 1) 缺报告 → exit1
             results += check_engines(
@@ -749,6 +749,16 @@ def _run(results: list[bool]) -> int:
                 "[五十一轮] 11 节无异常+命中0 → exit0",
                 True,
                 lambda e, p=p_cr: run(p, 1, "--require-task-sheet", "--require-cold-read", engine=e)[0] == 0,
+            )
+
+            # 2b) 只写「无异常」不引正文 → exit1（每节都必须先引一句）
+            _cr_write(_cr(["无异常"] * 11, "命中：0 项\n\n需修复："))
+            results += check_engines(
+                "[五十一轮] 只写「无异常」不引正文 → exit1",
+                True,
+                lambda e, p=p_cr: (
+                    lambda r: r[0] == 1 and "缺正文引用" in r[1]
+                )(run(p, 1, "--require-cold-read", engine=e)),
             )
 
             # 3) 引用句不在正文 → exit1（凑字数不再放行）
@@ -810,13 +820,13 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8b) 「本节无异常」/「无异常（未发现）」→ exit0（含否定词即可，不要求整节等于）
-            _cr_write(_cr(["本节无异常"] * 11, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["「这是第3段正文」本节无异常"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「本节无异常」→ exit0",
                 True,
                 lambda e, p=p_cr: run(p, 1, "--require-cold-read", engine=e)[0] == 0,
             )
-            _cr_write(_cr(["无异常（未发现）"] * 11, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["「这是第3段正文」无异常（未发现）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（未发现）」→ exit0",
                 True,
@@ -882,13 +892,13 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8i) 限定词变体（前缀匹配 + 长度上限）→ exit0
-            _cr_write(_cr(["无异常（未发现异常）"] * 11, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["「这是第3段正文」无异常（未发现异常）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（未发现异常）」→ exit0",
                 True,
                 lambda e, p=p_cr: run(p, 1, "--require-cold-read", engine=e)[0] == 0,
             )
-            _cr_write(_cr(["无异常（未发现，无）"] * 11, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["「这是第3段正文」无异常（未发现，无）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（未发现，无）」→ exit0",
                 True,
@@ -923,7 +933,7 @@ def _run(results: list[bool]) -> int:
             )
 
             # 8l) 双限定词（无异常，未发现）→ exit0
-            _cr_write(_cr(["无异常（无异常，未发现）"] * 11, "命中：0 项\n\n需修复："))
+            _cr_write(_cr(["「这是第3段正文」无异常（无异常，未发现）"] * 11, "命中：0 项\n\n需修复："))
             results += check_engines(
                 "[五十一轮] 「无异常（无异常，未发现）」→ exit0",
                 True,

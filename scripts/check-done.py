@@ -502,35 +502,11 @@ def _quotes(sec: str, min_cjk: int) -> list[str]:
     return out
 
 
-_NEG_BAD = ("并非", "不是", "并不", "不算", "但", "不过", "然而", "可是", "却", "除", "唯一", "另", "还", "只")
-_NEG_Q = r"(?:未发现|未见异常|未见|无异常|无问题|没有异常|暂无|已核对|核对无误)"
-_NEG_OK_RE = re.compile(rf"^{_NEG_Q}(?:异常|问题|情况|无|{_NEG_Q})?$")
-_TAIL_PUNCT = "。，；：、！？…— \t"
-
-
-def _negative(sec: str, markers: list[str]) -> bool:
-    t = sec.strip()
-    for m in markers:
-        for mt in re.finditer(re.escape(m), t):
-            pre, post = t[:mt.start()], t[mt.end():].strip(_TAIL_PUNCT)
-            if post:
-                if not (post.startswith(("（", "(")) and post.rstrip(_TAIL_PUNCT).endswith(("）", ")"))):
-                    continue
-                _inner = re.sub(r"[^\u4e00-\u9fff]", "", post)
-                if _inner != "无" and not _NEG_OK_RE.match(_inner):
-                    continue
-            pre_cjk = re.sub(r"[^\u4e00-\u9fff]", "", pre)
-            if len(pre_cjk) > 4 or any(w in pre_cjk for w in _NEG_BAD):
-                continue
-            return True
-    return False
-
-
 def check_cold_read(project: Path, nnn: str, chapter: int) -> tuple[list[str], list[str]]:
     """冷读检查硬门禁：只读正文的场面级检查报告。
 
-    要求 11 节齐、每节含正文原句引用（或整节「无异常」）、结论命中数与需修复条数一致。
-    否定只认「无异常」类整节结论；括号内只允许限定词（未发现/无/没有异常/无异常等），不得接问题描述。
+    要求 11 节齐、每节引 ≥1 句正文原句（≥4 字、须在正文命中）、结论命中数与需修复条数一致。
+    无异常的节也要先引一句正文，不得只写「无异常」。
     返回 (错误, 提示)：引用跨节重复只提示不阻断。
     """
     cfg = RULES.get("cold_read")
@@ -562,17 +538,17 @@ def check_cold_read(project: Path, nnn: str, chapter: int) -> tuple[list[str], l
     used: set[str] = set()
     for i, sec in sections:
         quotes = _quotes(sec, int(cfg.get("quote_min_cjk", 4)))
-        if quotes:
-            fresh = [q for q in quotes if q not in used]
-            if not fresh:
-                warns.append(f"「{i}」节引用句与其他节重复（提示，不阻断）")
-                if not any(q in flat for q in quotes):
-                    missing.append(f"「{i}」节引用句未在正文命中")
-            elif not any(q in flat for q in fresh):
+        if not quotes:
+            missing.append(f"「{i}」节缺正文引用（每节须引 ≥1 句正文原句，无异常也要引）")
+            continue
+        fresh = [q for q in quotes if q not in used]
+        if not fresh:
+            warns.append(f"「{i}」节引用句与其他节重复（提示，不阻断）")
+            if not any(q in flat for q in quotes):
                 missing.append(f"「{i}」节引用句未在正文命中")
-            used.update(quotes)
-        elif not _negative(sec, list(cfg.get("negative_markers", []))):
-            missing.append(f"「{i}」节缺正文引用或「无异常」结论")
+        elif not any(q in flat for q in fresh):
+            missing.append(f"「{i}」节引用句未在正文命中")
+        used.update(quotes)
     if "## 结论" not in txt:
         missing.append("缺「结论」节")
     else:
